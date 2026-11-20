@@ -11,7 +11,7 @@ var CERCA = { testo: '', categoria: '', soloVerificare: false, archiviati: false
 // PAGINA CERCA
 // ═════════════════════════════════════════════════════════════════════════════
 async function disegnaCerca() {
-  if (!(await caricaBase()) || !(await caricaArticoli())) return
+  if (!(await caricaBase()) || !(await caricaArticoli()) || !(await caricaTasse())) return
   var v = el('vista-cerca')
   v.innerHTML =
     '<div class="intestazione"><h1>🔍 Cerca</h1>' +
@@ -29,6 +29,7 @@ async function disegnaCerca() {
       (RF.titolare ? '<label class="scelta"><input type="checkbox" id="c-archiviati"' + (CERCA.archiviati ? ' checked' : '') + '> Mostra archiviati <span id="c-n-archiviati"></span></label>' : '') +
     '</div>' +
     '<div id="c-catalogo">' + bannerCatalogo() + '</div>' +
+    '<div id="c-tasse">' + bannerTasse() + '</div>' +
     '<div id="c-conteggio" class="conteggio"></div>' +
     '<div id="c-risultati" class="elenco"></div>'
   el('c-testo').value = CERCA.testo
@@ -42,6 +43,7 @@ async function disegnaCerca() {
   if (el('c-archiviati')) el('c-archiviati').addEventListener('change', function () { CERCA.archiviati = this.checked; elencoCerca() })
   el('c-nuovo').addEventListener('click', function () { finestraArticolo(null, function (a) { vai('articolo', a.id) }) })
   el('c-esporta').addEventListener('click', esportaListino)
+  collegaBannerTasse(el('c-tasse'))
   el('c-testo').focus()
   elencoCerca()
 }
@@ -61,6 +63,9 @@ var TESTO_FLUMROC = 'Lana di roccia NON Flumroc: Umberto usa solo Flumroc. Solo 
 function avvisiArticolo(a) {
   var t = []
   if (a.archiviato) t.push(tag('', '📦', 'Archiviato'))
+  var tx = typeof tassaDellArticolo === 'function' ? tassaDellArticolo(a.id) : null   // v8.0
+  if (tx && tx.stato === 'da_assegnare') t.push(tag('warn', '🟡', 'Tassa da assegnare'))
+  else if (tx) t.push(tag('info', '🧾', tx.stato === 'sommata' ? 'Tassa sommata a un altro articolo' : 'Tassa già dentro un altro prezzo'))
   if (nonFlumroc(a, a.righe_prezzo)) t.push(tag('err', '🔴', 'Non è Flumroc'))
   if (notaInRosso(a)) t.push(tag('err', '🔴', 'In rosso: ' + String(a.da_verificare).replace(/^\s*IN ROSSO:?\s*/i, '').slice(0, 60)))
   else if (a.da_verificare) t.push(tag('warn', '❓', 'Da verificare'))
@@ -125,6 +130,7 @@ function prezzoElenco(a) {
     (a.confronto != null ? '<br>' + testoConfronto(a) : '')
   return '<strong>' + RFC.fmt(r.arrivato_chf) + ' CHF</strong><span class="dim">/ ' + esc(a.unita) + '</span><br>' +
     '<span class="piccolo">arrivato · netto ' + RFC.fmt(r.netto_chf) + '</span><br>' +
+    (r.valuta !== 'EUR' && testoTassePrezzo(r, a.unita) ? '<span class="piccolo tassa-riga">🧾 ' + esc(testoTassePrezzo(r, a.unita)) + '</span><br>' : '') +
     '<span class="piccolo">' + (r.preferito ? '⭐ ' : '') + esc(r.fornitore_nome || '') + ' · ' + dataPrezzoTesto(r) + '</span>' +
     (u.daVerificare ? '<br><span class="piccolo">⚠️ ' + esc(avvisoUsato(r)) + '</span>' : '') +
     (a.confronto != null ? '<br>' + testoConfronto(a) : '')
@@ -172,8 +178,9 @@ async function elencoCerca() {
 // ═════════════════════════════════════════════════════════════════════════════
 // SCHEDA ARTICOLO
 // ═════════════════════════════════════════════════════════════════════════════
+var SCHEDA_CATENA = {}   // v8.0: { id prezzo: sostituito_da } dell'articolo aperto, per la tassa dentro le versioni nuove
 async function disegnaArticolo(id) {
-  if (!(await caricaBase()) || !(await caricaArticoli())) return
+  if (!(await caricaBase()) || !(await caricaArticoli()) || !(await caricaTasse())) return
   var a = articoloDaId(id)
   var v = el('vista-articolo')
   if (!a) { v.innerHTML = '<button class="btn" onclick="vai(\'cerca\')">← Cerca</button>' + banner('warn', 'Articolo non trovato.'); return }
@@ -198,6 +205,8 @@ async function disegnaArticolo(id) {
   var altri = tutti.filter(function (p) { return !p.solo_confronto && !p.da_verificare && !p.fornitore_fuori && !nelConfronto[p.id] })
   var confronti = tutti.filter(function (p) { return p.solo_confronto })
   var storico = arricchisciStorico(r[4].data || [], r[5])
+  SCHEDA_CATENA = {}
+  ;((r[5] && r[5].data) || []).forEach(function (q) { if (q.sostituito_da) SCHEDA_CATENA[q.id] = q.sostituito_da })
   await aggiungiTestoDocumenti(storico)
   var cat = categoriaDaId(art.categoria_id)
   function attesi() { return Number(a.n_righe_prezzo) || 0 }
@@ -219,6 +228,7 @@ async function disegnaArticolo(id) {
     '<div class="scheda">' +
       '<div class="intestazione"><h1><span class="mono">' + esc(art.codice) + '</span><br>' + esc(art.descrizione) + '</h1></div>' +
       bannerCatalogo() +
+      bannerArticoloTassa(art) +
       (prezziPersi ? '' : rigaPrezzoUsato(usato, art, storico, tutti.length, conf)) +
       '<div class="tags" style="margin-bottom:12px">' + avvisiArticolo(a) + '</div>' +
       '<div id="a-foto"></div>' +
@@ -282,6 +292,8 @@ async function disegnaArticolo(id) {
 
   disegnaFoto(art, foto, fotoPerse)
   collegaProve(v)
+  collegaBannerTasse(v)
+  if (el('a-assegna-tassa')) el('a-assegna-tassa').addEventListener('click', function () { finestraAssegnaTassa(art, function () { disegnaArticolo(art.id) }) })
   v.querySelectorAll('[data-cambia]').forEach(function (b) {
     b.addEventListener('click', function () {
       var p = tutti.filter(function (x) { return x.id === b.dataset.cambia })[0]
@@ -316,6 +328,16 @@ async function disegnaArticolo(id) {
   })
 }
 
+// v8.0: l'extra del prezzo diviso fra le tasse (CO2…) e il resto (es. supplemento): «+0.15 tassa CO2», «+1.50 extra»
+function extraConTasse(p) {
+  var e = Number(p.extra) || 0
+  if (!e) return []
+  var t = tasseDelPrezzo(p, SCHEDA_CATENA)
+  if (!t.length) return ['+' + RFC.fmt(e) + ' extra']
+  var resto = RFC.arrotonda(e - t.reduce(function (s, x) { return s + x.importo }, 0), 4)
+  return t.map(function (x) { return '+' + RFC.fmt(x.importo) + ' ' + RFC.nomeTassa(x.descrizione) }).concat(Math.abs(resto) > 0.00005 ? ['+' + RFC.fmt(resto) + ' extra'] : [])
+}
+
 function tabellaConfronto(prezzi, art, idUsato) {
   if (!prezzi.length) return '<div class="vuoto">Nessun prezzo. I prezzi entrano con «📥 Importa offerta» oppure «✍️ Prezzo a mano».</div>'
   return '<div class="tabella-wrap"><table class="tab a-schede"><thead><tr>' +
@@ -328,7 +350,7 @@ function tabellaConfronto(prezzi, art, idUsato) {
         if (p[k] != null) p[k] = Number(p[k])
       })
       var sconti = [p.sconto1_usato ? '−' + RFC.fmt(p.sconto1_usato, 2) + '%' : '', p.sconto2 ? '−' + RFC.fmt(p.sconto2, 2) + '%' : '',
-                    p.rincaro ? '+' + RFC.fmt(p.rincaro, 2) + '%' : '', p.extra ? '+' + RFC.fmt(p.extra) + ' extra' : ''].filter(Boolean).join(' ')
+                    p.rincaro ? '+' + RFC.fmt(p.rincaro, 2) + '%' : ''].concat(extraConTasse(p)).filter(Boolean).join(' ')
       return '<tr class="' + (p.preferito ? 'preferito' : '') + '">' +
         '<td data-et="Posizione">' + p.posizione + '</td>' +
         '<td data-et="Fornitore"><strong>' + esc(p.fornitore_nome) + '</strong>' + (p.preferito ? '<br>' + tag('ok', '⭐', 'Preferito') : '') +
@@ -337,7 +359,8 @@ function tabellaConfronto(prezzi, art, idUsato) {
           (p.descrizione_fornitore ? '<br><span class="dim piccolo">' + esc(p.descrizione_fornitore) + '</span>' : '') +
           (p.unita_fornitore && p.fattore !== 1 ? '<br><span class="piccolo">1 ' + esc(p.unita_fornitore) + ' = ' + (p.fattore ? RFC.fmt(p.fattore, 4) + ' ' + esc(art.unita) : '?') + '</span>' : '') + '</td>' +
         '<td data-et="Listino e sconti" class="num">' + RFC.fmt(p.listino) + ' ' + esc(p.valuta) + '<br><span class="piccolo">' + esc(sconti) + '</span></td>' +
-        '<td data-et="Netto" class="num">' + prezzoTesto(p.netto_oggi, p.valuta) + (p.unita_fornitore ? '<span class="dim"> / ' + esc(p.unita_fornitore) + '</span>' : '') + '</td>' +
+        '<td data-et="Netto" class="num">' + prezzoTesto(p.netto_oggi, p.valuta) + (p.unita_fornitore ? '<span class="dim"> / ' + esc(p.unita_fornitore) + '</span>' : '') +
+          (testoTassePrezzo(p, p.unita_fornitore, SCHEDA_CATENA) ? '<br><span class="piccolo tassa-riga">🧾 ' + esc(RFC.testoTasse(p.netto_oggi, tasseDelPrezzo(p, SCHEDA_CATENA), 1)) + '</span>' : '') + '</td>' +
         '<td data-et="CHF per unità" class="num"><strong>' + (p.netto_chf != null ? RFC.fmt(p.netto_chf) : '–') + '</strong></td>' +
         '<td data-et="Arrivato CHF" class="num">' + (p.arrivato_chf != null ? RFC.fmt(p.arrivato_chf) : '–') +
           (p.costo_arrivo_pct ? '<br><span class="piccolo">+' + RFC.fmt(p.costo_arrivo_pct, 1) + '% arrivo</span>' : '') + '</td>' +
@@ -361,6 +384,7 @@ function rigaPrezzoUsato(s, art, storico, nRighe, conf) {
   return '<div class="prezzo-usato" id="a-prezzo-usato">' +
     '<div class="prezzo-usato-cifra">💰 Prezzo usato: <strong>' + RFC.fmt(r.arrivato_chf) + ' CHF</strong> / ' + esc(art.unita) +
       ' arrivato <span class="prezzo-usato-netto">(netto ' + RFC.fmt(r.netto_chf) + ')</span></div>' +
+    (testoTassePrezzo(r, art.unita, SCHEDA_CATENA) ? '<div class="tassa-riga">🧾 ' + esc(testoTassePrezzo(r, art.unita, SCHEDA_CATENA)) + ' · la tassa è già dentro il prezzo usato (anche in Preventivi)</div>' : '') +
     (s.daVerificare ? banner('warn', '<strong>' + esc(avvisoUsato(r)) + '.</strong> Non c\'è nessun prezzo confermato: si usa questo, anche nelle offerte. ' +
       (r.fornitore_fuori ? 'Crea il fornitore in Anagrafiche, oppure premi «✅ Scegli il fornitore».' : 'Controllalo e premi «✅ Conferma».')) : '') +
     '<div>Fornitore: <strong>' + esc(r.fornitore_nome) + '</strong> ' + perche + '</div>' +
@@ -463,7 +487,8 @@ function tabellaDaVerificare(prezzi, art, soloLettura, idUsato) {
         '<td data-et="Voce">' + esc(p.descrizione_fornitore || '–') + (p.nota ? '<br><span class="dim piccolo">' + esc(p.nota) + '</span>' : '') + '</td>' +
         '<td data-et="Listino e sconti" class="num">' + RFC.fmt(p.listino) + ' ' + esc(p.valuta) +
           (s1 ? '<br><span class="piccolo">−' + RFC.fmt(s1, 2) + '%</span>' : '') + '</td>' +
-        '<td data-et="Netto" class="num">' + prezzoTesto(p.netto_oggi, p.valuta) + '</td>' +
+        '<td data-et="Netto" class="num">' + prezzoTesto(p.netto_oggi, p.valuta) +
+          (tasseDelPrezzo(p, SCHEDA_CATENA).length ? '<br><span class="piccolo tassa-riga">🧾 ' + esc(RFC.testoTasse(p.netto_oggi, tasseDelPrezzo(p, SCHEDA_CATENA), 1)) + '</span>' : '') + '</td>' +
         '<td data-et="CHF per unità" class="num"><strong>' + (p.netto_chf != null ? RFC.fmt(p.netto_chf) : '–') + '</strong></td>' +
         '<td data-et="Data">' + dataPrezzoTesto(p) + '</td>' +
         '<td data-et="Perché"><div class="tags">' + (confronto ? tag('', '📚', 'Solo confronto') : soloLettura ? tag('', '📦', 'Fornitore archiviato')

@@ -1,0 +1,169 @@
+// Materiali — tasse.js (v8.0, Umberto 20.11.2026)
+// Le tasse dei fornitori (CO2, ambiente, smaltimento, RPLP…) sommate all'articolo a cui si riferiscono.
+// Tabella rf_tasse (RF_31): «sommata» (dentro l'extra di un prezzo), «già dentro», «da assegnare» (sceglie il titolare), «non è una tassa».
+// Senza RF_31 sul database (tabella che non c'è) tutto resta come la v7.9: RF.tasse.attive = false.
+// Preventivi NON legge questa tabella: legge rf_v_prezzi_attuali, che ha già la tassa dentro (extra).
+
+'use strict'
+
+RF.tasse = { attive: false, righe: [], errore: null, perPrezzo: {}, perTassaPrezzo: {}, daAssegnarePerArticolo: {}, perArticoloTassa: {}, rigaPrima: {} }
+
+function tabellaMancante(e) {
+  var t = String((e && (e.code || '')) + ' ' + (e && (e.message || '')))
+  return /42P01|PGRST205|PGRST204|42703|does not exist|Could not find the table|tasse_riga_prima/i.test(t)
+}
+
+// Legge il registro delle tasse e la regola dei fornitori. Zero righe è possibile (nessuna tassa): non è un errore.
+async function caricaTasse(forza) {
+  if (RF.caricato.tasse && !forza) return true
+  if (!(await sessioneValida())) return false
+  var r = await Promise.all([
+    leggiAPagine(function () { return sb.from('rf_tasse').select('*').order('creato_il').order('id') }).then(function (x) { return { data: x } }, function (e) { return { error: e } }),
+    conRiprova(function () { return sb.from('rf_fornitori').select('id,tasse_riga_prima').eq('tasse_riga_prima', true) })
+  ])
+  var T = { attive: false, righe: [], errore: null, perPrezzo: {}, perTassaPrezzo: {}, daAssegnarePerArticolo: {}, perArticoloTassa: {}, rigaPrima: {} }
+  if (r[0].error || r[1].error) {
+    var e = r[0].error || r[1].error
+    if (tabellaMancante(e)) { RF.tasse = T; RF.caricato.tasse = true; return true }     // RF_31 non c'è ancora: come la v7.9
+    T.errore = 'Tasse non lette: ' + spiegaErrore(e)
+    RF.tasse = T; RF.caricato.tasse = true; return true
+  }
+  T.attive = true
+  T.righe = r[0].data || []
+  T.righe.forEach(function (x) {
+    x.importo = Number(x.importo)
+    if (x.prezzo_id && (x.stato === 'sommata' || x.stato === 'gia_dentro')) (T.perPrezzo[x.prezzo_id] = T.perPrezzo[x.prezzo_id] || []).push(x)
+    if (x.tassa_prezzo_id) T.perTassaPrezzo[x.tassa_prezzo_id] = x
+    if (x.tassa_articolo_id) {
+      if (x.stato === 'da_assegnare') T.daAssegnarePerArticolo[x.tassa_articolo_id] = x
+      ;(T.perArticoloTassa[x.tassa_articolo_id] = T.perArticoloTassa[x.tassa_articolo_id] || []).push(x)
+    }
+  })
+  ;(r[1].data || []).forEach(function (f) { T.rigaPrima[f.id] = true })
+  RF.tasse = T
+  RF.caricato.tasse = true
+  return true
+}
+
+// Le tasse dentro un prezzo. «catena» (facoltativa) = { idPrezzo: sostituito_da } per seguire le versioni nuove dello stesso prezzo
+// (conferma, cambio di data): la tassa resta dentro finché l'extra la contiene.
+function tasseDelPrezzo(p, catena) {
+  if (!p || !RF.tasse.attive) return []
+  var dirette = RF.tasse.perPrezzo[p.id] || []
+  if (dirette.length || !catena) return dirette
+  var prima = Object.keys(catena).filter(function (k) { return catena[k] === p.id })
+  var visti = {}, out = []
+  while (prima.length) {
+    var k = prima.shift(); if (visti[k]) continue; visti[k] = true
+    if (RF.tasse.perPrezzo[k] && RF.tasse.perPrezzo[k].length) { out = RF.tasse.perPrezzo[k]; break }
+    Object.keys(catena).forEach(function (j) { if (catena[j] === k) prima.push(j) })
+  }
+  var somma = out.reduce(function (s, x) { return s + x.importo }, 0)
+  return somma > 0 && Number(p.extra) + 1e-9 >= somma ? out : []
+}
+
+// «netto 3.38 + tassa CO2 0.15 = 3.53 CHF/pz» (prezzo per unità dell'articolo, come la colonna CHF)
+function testoTassePrezzo(p, unita, catena) {
+  var t = tasseDelPrezzo(p, catena)
+  if (!t.length) return ''
+  var netto = p.netto_oggi != null ? Number(p.netto_oggi) : p.netto_base != null ? Number(p.netto_base) : null
+  if (netto == null) return ''
+  return RFC.testoTasse(netto, t, p.fattore) + ' ' + (p.valuta || 'CHF') + (unita ? '/' + unita : '')
+}
+
+// riga del registro di un articolo che è una tassa (la riga dell'offerta del fornitore)
+function tassaDellArticolo(idArticolo) {
+  if (!RF.tasse.attive) return null
+  return RF.tasse.daAssegnarePerArticolo[idArticolo] || (RF.tasse.perArticoloTassa[idArticolo] || []).filter(function (x) { return x.stato !== 'non_tassa' })[0] || null
+}
+
+function nTasseDaAssegnare() {
+  return RF.tasse.attive ? RF.tasse.righe.filter(function (x) { return x.stato === 'da_assegnare' }).length : 0
+}
+
+// Banner in cima a Cerca: le tasse da assegnare (gialle) e un errore di lettura (rosso)
+function bannerTasse() {
+  if (RF.tasse.errore) return banner('err', '🔴 <strong>' + esc(RF.tasse.errore) + '</strong>. I prezzi sono giusti (la tassa è dentro), manca solo la scritta «netto + tassa». Esci e rientra; se continua, avvisa il titolare.')
+  var da = RF.tasse.attive ? RF.tasse.righe.filter(function (x) { return x.stato === 'da_assegnare' }) : []
+  if (!da.length) return ''
+  return banner('warn', '🟡 <strong>' + (da.length === 1 ? '1 tassa da assegnare' : da.length + ' tasse da assegnare') + '</strong>: non si capisce a quale articolo va. ' +
+    (RF.titolare ? 'Aprila e scegli tu.' : 'La sceglie il titolare.') +
+    '<div class="gruppo-btn" style="margin-top:6px">' + da.map(function (x) {
+      var a = articoloDaId(x.tassa_articolo_id)
+      return '<button type="button" class="btn btn-piccolo" data-tassa-art="' + esc(x.tassa_articolo_id) + '">🟡 ' + esc(a ? a.codice : x.descrizione) + '</button>'
+    }).join('') + '</div>')
+}
+function collegaBannerTasse(contenitore) {
+  ;(contenitore || document).querySelectorAll('[data-tassa-art]').forEach(function (b) {
+    b.addEventListener('click', function () { vai('articolo', b.dataset.tassaArt) })
+  })
+}
+
+// Nella scheda di un articolo che è una tassa: dove è sommata, oppure il giallo «tassa da assegnare» con il tasto del titolare
+function bannerArticoloTassa(art) {
+  var x = tassaDellArticolo(art.id)
+  if (!x) return ''
+  if (x.stato === 'da_assegnare') {
+    return banner('warn', '🟡 <strong>Tassa da assegnare</strong>: ' + esc(x.descrizione) + ' ' + RFC.fmt(x.importo, 4) + ' CHF. ' +
+      'Non si capisce a quale articolo va' + (x.motivo ? ' (' + esc(x.motivo) + ')' : '') + '. Finché non è assegnata resta un prezzo a parte. ' +
+      (RF.titolare ? '<div class="gruppo-btn" style="margin-top:6px"><button type="button" class="btn btn-primario" id="a-assegna-tassa">🧾 Assegna la tassa</button></div>'
+                   : 'La sceglie il titolare.'))
+  }
+  var dove = x.articolo_id ? articoloDaId(x.articolo_id) : null
+  return banner('info', '🧾 <strong>Questa è una tassa</strong> (' + esc(x.descrizione) + ' ' + RFC.fmt(x.importo, 4) + ' CHF): ' +
+    (x.stato === 'sommata' ? 'è sommata' : 'era già dentro') + ' al prezzo di ' +
+    (dove ? '<button type="button" class="btn btn-piccolo" data-tassa-art="' + esc(dove.id) + '">' + esc(dove.codice) + '</button>' : 'un altro articolo') +
+    '. Per questo non è nella lista degli articoli; resta nello storico e nell\'offerta del fornitore.' +
+    (x.assegnato_iniziali ? ' <span class="piccolo dim">' + esc(RFC.timbro(x.assegnato_iniziali, x.assegnato_il)) + '</span>' : ''))
+}
+
+// Finestra del titolare: a quale articolo va la tassa. Mai una scelta già fatta: la proposta (la riga sopra) è solo scritta.
+async function finestraAssegnaTassa(art, dopo) {
+  var x = RF.tasse.daAssegnarePerArticolo[art.id]
+  if (!x || !RF.titolare) return
+  if (!(await sessioneValida())) return
+  var q = await conRiprova(function () {
+    return sb.from('rf_v_prezzi_attuali').select('id,articolo_id,codice,descrizione,descrizione_fornitore,unita_fornitore,netto_base,netto_chf,extra,documento_id,data_prezzo,variante')
+      .eq('fornitore_id', x.fornitore_id).order('codice')
+  })
+  if (q.error) return avvisa('err', esc('Prezzi del fornitore non letti: ' + spiegaErrore(q.error)))
+  var tutti = (q.data || []).filter(function (p) { return p.id !== x.tassa_prezzo_id && !RF.tasse.perTassaPrezzo[p.id] })
+  if (!tutti.length) return avvisa('err', 'Nessun prezzo di questo fornitore letto: non può essere zero. Esci e rientra.')
+  var stessoDoc = tutti.filter(function (p) { return x.documento_id && p.documento_id === x.documento_id })
+  var altri = tutti.filter(function (p) { return stessoDoc.indexOf(p) < 0 })
+  function riga(p) {
+    var prop = p.id === x.proposta_prezzo_id
+    return '<label class="scelta" style="display:block;margin:4px 0"><input type="radio" name="at-prezzo" value="' + esc(p.id) + '"> ' +
+      '<strong>' + esc(p.codice) + '</strong> · ' + esc(p.descrizione_fornitore || p.descrizione) + ' · ' + RFC.fmt(p.netto_base, 4) + ' / ' + esc(p.unita_fornitore || '?') +
+      (Number(p.extra) ? ' <span class="piccolo">(extra ' + RFC.fmt(p.extra, 4) + ')</span>' : '') +
+      (prop ? ' ' + tag('info', '⬆️', 'riga sopra nell\'offerta (proposta, non scelta)') : '') + '</label>'
+  }
+  apriFinestra({
+    titolo: '🧾 A quale articolo va la tassa?', larga: true,
+    html: '<p><strong>' + esc(x.descrizione) + ' ' + RFC.fmt(x.importo, 4) + ' CHF</strong> per unità del fornitore.</p>' +
+      (x.motivo ? '<p class="aiuto">Perché è gialla: ' + esc(x.motivo) + '.</p>' : '') +
+      '<p class="aiuto">«➕ Somma» = prezzo nuovo dell\'articolo con la tassa dentro (il prezzo di prima resta nello storico). «✅ È già dentro» = il prezzo ha già la tassa. ' +
+      'Preventivi prende il prezzo con la tassa solo nelle offerte nuove, dopo «Leggi i prezzi da Materiali» → «Conferma».</p>' +
+      (stessoDoc.length ? '<h3>Nella stessa offerta</h3>' + stessoDoc.map(riga).join('') : '') +
+      (altri.length ? '<details' + (stessoDoc.length ? '' : ' open') + '><summary>Altri prezzi dello stesso fornitore (' + altri.length + ')</summary>' + altri.map(riga).join('') + '</details>' : '') +
+      '<div id="at-err"></div>',
+    pulsanti: [
+      { testo: 'Annulla', sinistra: true, azione: function (f) { f.chiudi() } },
+      { testo: '🚫 Non è una tassa', azione: function (f) { esegui(f, 'non_tassa') } },
+      { testo: '✅ È già dentro', azione: function (f) { esegui(f, 'dentro') } },
+      { testo: '➕ Somma la tassa', classe: 'btn-primario', azione: function (f) { esegui(f, 'somma') } }
+    ]
+  })
+  async function esegui(f, modo) {
+    var sc = f.q('.contenuto').querySelector('input[name="at-prezzo"]:checked')
+    if (modo !== 'non_tassa' && !sc) return html('at-err', banner('err', 'Scegli l\'articolo a cui va la tassa.'))
+    if (modo === 'non_tassa' && !(await conferma('Non è una tassa', 'La riga resta un articolo con il suo prezzo, come tutti gli altri. Va bene?', '🚫 Non è una tassa'))) return
+    if (!(await sessioneValida())) return
+    var r = await sb.rpc('rf_assegna_tassa', { p_tassa: x.id, p_modo: modo, p_prezzo: sc ? sc.value : null })
+    if (r.error) return html('at-err', banner('err', esc('Non riuscito: ' + spiegaErrore(r.error))))
+    f.chiudi()
+    await Promise.all([caricaTasse(true), caricaArticoli(true)])
+    toast(modo === 'somma' ? '➕ Tassa sommata: salvato' : modo === 'dentro' ? '✅ Segnata «già dentro»: salvato' : '🚫 Non è una tassa: salvato')
+    if (dopo) dopo()
+  }
+}

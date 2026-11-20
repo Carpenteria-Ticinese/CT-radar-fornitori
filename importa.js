@@ -30,7 +30,7 @@ function nuovoImport() {
 }
 
 async function disegnaImporta() {
-  if (!(await caricaBase()) || !(await caricaArticoli()) || !(await caricaFornitori())) return
+  if (!(await caricaBase()) || !(await caricaArticoli()) || !(await caricaFornitori()) || !(await caricaTasse())) return
   // si riprende solo la finestra di conferma (lettura già pagata); il resto riparte
   if (IMP && IMP.passo === 3) passoConferma()
   else { nuovoImport(); passo1() }
@@ -532,7 +532,8 @@ function dopoLettura() {
   var testoDoc = IMP.parti.map(function (p) {
     return p.contenuto.filter(function (c) { return c.tipo === 'testo' }).map(function (c) { return c.testo }).join('\n')
   }).join('\n')
-  IMP.righe = RFC.preparaRighe(IMP.letto.righe).map(function (r, i) {
+  // v8.0: con RF_31 la riga della tassa resta da decidere (applicaTasse, quando si sa il fornitore); senza RF_31 come prima
+  IMP.righe = RFC.preparaRighe(IMP.letto.righe, { tasseNuove: !!(RF.tasse && RF.tasse.attive) }).map(function (r, i) {
     r.i = i; r.articoloId = null; r.fonte = null; r.sicura = false; r.candidati = []
     r.confermata = false; r.ignorata = false; r.fattoreManuale = null
     if (!r.variante && r.codice && testoDoc &&
@@ -612,6 +613,11 @@ async function preparaAbbinamento() {
   IMP.fornitoreId = await assicuraFornitoreRadar(IMP.contattoId)
   IMP.fornitore = fornitoreDaId(IMP.fornitoreId)
   var rad = IMP.fornitore.radar || {}
+  // v8.0: le tasse. Regola «la riga sopra» solo se per questo fornitore è controllata; se no gialle «tassa da assegnare».
+  if (RF.tasse && RF.tasse.attive) {
+    IMP.righe = RFC.applicaTasse(IMP.righe, { rigaPrima: !!RF.tasse.rigaPrima[IMP.fornitoreId], unita: RF.unita })
+    IMP.righe.forEach(function (r, i) { r.i = i })
+  }
   IMP.tipoNuovi = (rad.attivita || []).indexOf('Subappalti') >= 0 ? 'Subappalto' : 'Materiale'
   var t = IMP.letto.testata || {}
   var q = await Promise.all([
@@ -843,7 +849,8 @@ function disegnaRigheImport() {
       '<div class="tags" style="margin-top:8px">' + tag(st[0], st[1], st[2]) +
         (r.confermata ? tag('ok', '✔️', 'Confermata') : '') + (r.variante ? tag('', '🔀', 'Variante') : '') +
         (r.info || []).map(function (x) { return tag('info', 'ℹ️', x) }).join('') +
-        (r.avvisiRiga || []).map(function (x) { return tag(/non torna|oltre|manca/i.test(x) ? 'err' : 'warn', '⚠️', x) }).join('') + '</div>' +
+        (r.avvisiRiga || []).map(function (x) { return tag(/non torna|oltre|manca/i.test(x) ? 'err' : 'warn', /^Tassa da assegnare/.test(x) ? '🟡' : '⚠️', x) }).join('') + '</div>' +
+      (r.tassaDaAssegnare ? bloccoTassaImport(r) : '') +
       '<div class="gruppo-btn" style="margin-top:8px">' +
         '<button type="button" class="btn ' + (r.confermata ? '' : 'btn-primario') + '" data-azione="conferma"' + (r.ignorata || !r.articoloId ? ' disabled' : '') + '>' + (r.confermata ? '↩️ Togli conferma' : '✔️ Conferma') + '</button>' +
         '<button type="button" class="btn" data-azione="cambia">🔁 Cambia articolo</button>' +
@@ -858,6 +865,25 @@ function disegnaRigheImport() {
       r.articoloId = id; r.fonte = 'scelto a mano'; r.sicura = false; r.confermata = false; r.fattoreManuale = null; r.fattoreMemoria = null
       calcolaRiga(r); passoConferma()
     } })
+  })
+  box.querySelectorAll('[data-tassa-somma]').forEach(function (b) {
+    b.addEventListener('click', function () {
+      var t = IMP.righe[b.dataset.tassaSomma], sel = box.querySelector('[data-tassa-scelta="' + b.dataset.tassaSomma + '"]')
+      var dest = sel && sel.value !== '' ? IMP.righe[sel.value] : null
+      if (!dest) return toast('Scegli a quale riga va la tassa.')
+      RFC.sommaTassa(dest, t, 'scelta del titolare all\'import')
+      IMP.righe.splice(IMP.righe.indexOf(t), 1)
+      IMP.righe.forEach(function (r, i) { r.i = i })
+      dest.confermata = false; calcolaRiga(dest); passoConferma()
+    })
+  })
+  box.querySelectorAll('[data-tassa-no]').forEach(function (b) {
+    b.addEventListener('click', function () {
+      var t = IMP.righe[b.dataset.tassaNo]
+      t.tassaDaAssegnare = null; t.tassa = null
+      t.avvisi = (t.avvisi || []).filter(function (x) { return !/^Tassa da assegnare/.test(x) })
+      calcolaRiga(t); passoConferma()
+    })
   })
   box.querySelectorAll('[data-cand]').forEach(function (b) {
     b.addEventListener('click', function () {
@@ -944,7 +970,12 @@ async function salvaImport() {
         unita_fornitore: x.unita, fattore: x.fattore, quantita_offerta: x.quantita, listino: x.listino,
         sconto1: x.sconto1, sconto2: x.sconto2, rincaro: x.rincaro, extra: x.extra, sconto_noto: x.sconto_noto,
         netto_dichiarato: x.netto_dichiarato, valuta: val, data_prezzo: dataPrezzo, valido_fino: RFC.dataISO(t.valido_fino),
-        variante: x.variante, nota: x.nota
+        variante: x.variante, nota: x.nota,
+        // v8.0 (RF_31): tasse dentro l'extra di questo prezzo; riga di tassa non assegnata (resta gialla)
+        tasse: RF.tasse && RF.tasse.attive && x.tasse && x.tasse.length ? x.tasse : undefined,
+        tassa_da_assegnare: RF.tasse && RF.tasse.attive && x.tassaDaAssegnare ? {
+          descrizione: x.tassaDaAssegnare.descrizione, importo: x.tassaDaAssegnare.importo, motivo: x.tassaDaAssegnare.motivo,
+          proposta: propostaSalvata(conf, x) } : undefined
       }
     }),
     abbinamenti: conf.filter(function (x) { return !x.codice_ct }).map(function (x) {
@@ -972,6 +1003,27 @@ async function salvaImport() {
   v.querySelectorAll('.riga').forEach(function (b) { b.addEventListener('click', function () { vai('articolo', b.dataset.id) }) })
   el('i-nuovo').addEventListener('click', function () { nuovoImport(); passo1() })
   IMP.passo = 4
+}
+
+// v8.0: blocco della riga di tassa da assegnare nella finestra di conferma
+function bloccoTassaImport(r) {
+  var t = r.tassaDaAssegnare
+  var altre = IMP.righe.filter(function (x) { return x !== r && !x.tassa && !x.ignorata })
+  var prop = t.propostaRiga || null
+  var testa = '<div class="tassa-blocco"><strong>🟡 Tassa da assegnare:</strong> ' + esc(t.descrizione) + ' ' + RFC.fmt(t.importo, 4) + ' / ' + esc(r.unita || '?') +
+    (prop ? '<br><span class="piccolo">Riga sopra nell\'offerta: ' + esc(prop.descrizione) + ' (solo una proposta: mai scelta da sola)</span>' : '')
+  if (!RF.titolare) return testa + '<br><span class="piccolo">La sceglie il titolare. Se la salvi così resta un prezzo a parte, giallo «tassa da assegnare».</span></div>'
+  return testa + '<div class="griglia" style="margin-top:6px"><div><label for="tx-' + r.i + '">Somma la tassa a</label>' +
+    '<select id="tx-' + r.i + '" data-tassa-scelta="' + r.i + '"><option value="">— scegli la riga —</option>' +
+    altre.map(function (x) { return '<option value="' + x.i + '">' + esc((x.codice ? x.codice + ' · ' : '') + x.descrizione) + '</option>' }).join('') + '</select></div></div>' +
+    '<div class="gruppo-btn" style="margin-top:6px"><button type="button" class="btn btn-primario" data-tassa-somma="' + r.i + '">➕ Somma la tassa</button>' +
+    '<button type="button" class="btn" data-tassa-no="' + r.i + '">🚫 Non è una tassa</button></div></div>'
+}
+// la proposta (riga sopra) vale solo se anche quella riga si salva e viene PRIMA: indice nel salvataggio, se no niente
+function propostaSalvata(conf, x) {
+  var p = x.tassaDaAssegnare.propostaRiga || null
+  var k = p ? conf.indexOf(p) : -1
+  return k >= 0 && k < conf.indexOf(x) ? k : null
 }
 
 // «Vuoi cambiare il preferito?» — per gli articoli con più fornitori e prezzo

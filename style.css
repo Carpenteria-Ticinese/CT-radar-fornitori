@@ -332,3 +332,7 @@ td.origine { overflow-wrap: anywhere; }
 .cambio-storico { margin-top: 4px; color: var(--warn); }
 details#cv-rotolo { margin-top: 12px; }
 details#cv-rotolo summary { cursor: pointer; min-height: 44px; display: flex; align-items: center; font-weight: 600; }
+/* v8.0: tasse dei fornitori (netto + tassa = prezzo; tassa da assegnare in giallo) */
+.tassa-riga { font-weight: 600; }
+.tassa-blocco { margin-top: 8px; padding: 8px 10px; border-radius: 8px; background: var(--warn-bg); color: var(--warn); border: 2px solid #fcd34d; }
+.tassa-blocco select { max-width: 100%; }

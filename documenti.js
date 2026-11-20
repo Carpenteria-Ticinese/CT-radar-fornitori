@@ -62,7 +62,16 @@ function elencoDocumenti() {
 }
 
 // Da un documento ai suoi prezzi: tutte le versioni, attive e sostituite.
+// v8.0: nell'offerta del fornitore la riga della tassa resta, con scritto dove è sommata
+function tagTassaDocumento(x) {
+  var t = RF.tasse && RF.tasse.attive ? RF.tasse.perTassaPrezzo[x.id] : null
+  if (!t || t.stato === 'non_tassa') return ''
+  if (t.stato === 'da_assegnare') return ' ' + tag('warn', '🟡', 'Tassa da assegnare')
+  var a = t.articolo_id ? articoloDaId(t.articolo_id) : null
+  return ' ' + tag('info', '🧾', (t.stato === 'sommata' ? 'Tassa sommata a ' : 'Tassa già dentro ') + (a ? a.codice : 'un altro articolo'))
+}
 async function finestraPrezziDocumento(id, nome) {
+  if (typeof caricaTasse === 'function') await caricaTasse()
   if (!(await sessioneValida())) return
   var r = await sb.from('rf_v_storico').select('*').eq('documento_id', id).order('articolo_codice')
   if (r.error) return avvisa('err', esc('Prezzi non disponibili: ' + spiegaErrore(r.error)))
@@ -80,7 +89,7 @@ async function finestraPrezziDocumento(id, nome) {
             (x.unita_fornitore ? '<span class="dim"> / ' + esc(x.unita_fornitore) + '</span>' : '') + '</td>' +
           '<td data-et="Data">' + dataPrezzoTesto(x) + '</td>' +
           '<td data-et="Stato">' + (x.stato === 'attivo' ? tag('ok', '✔️', 'Attivo') : tag('', '↪️', 'Sostituito')) +
-            (x.da_verificare && x.stato === 'attivo' ? ' ' + tag('warn', '⚠️', 'Da verificare') : '') + '</td></tr>'
+            (x.da_verificare && x.stato === 'attivo' ? ' ' + tag('warn', '⚠️', 'Da verificare') : '') + tagTassaDocumento(x) + '</td></tr>'
       }).join('') + '</tbody></table></div>'
       : '<div class="vuoto">Questo documento non ha prezzi collegati.</div>'
   })

@@ -250,18 +250,27 @@ var RFC = (function () {
   }
 
   // ── Righe dell'AI → righe del programma (regole fisse) ─────────────────────
-  var RE_TASSA = /(tassa|contributo|tax).{0,20}(co2|ambient|smaltim|raee|vrg)|(co2|ambient).{0,10}(tassa|contributo)/i
+  // v8.0 (Umberto 20.11.2026): anche RPLP / TTPCP / LSVA (traffico pesante), VRG (riciclaggio), CONAI, eco-contributo.
+  // NON sono tasse: «tassa d'uso» delle palette (deposito), «smaltimento …» venduto come servizio (prezzo proprio).
+  var RE_TASSA = /(tassa|tasse|contributo|tax|taxe|abgabe|geb(ü|ue)hr).{0,20}(co2|ambient|smaltim|raee|vrg|recycl|riciclag|rplp|ttpcp|lsva)|(co2|ambient).{0,10}(tassa|contributo)|\b(rplp|ttpcp|lsva|vrg|conai)\b|eco-?contribut/i
+  function eTassa(r) {
+    var desc = String((r && r.descrizione) || '')
+    return (r && r.tassa === true) || RE_TASSA.test(desc)
+  }
 
   // righeAI: come le restituisce il Worker. Ritorna righe con:
   //   codice, descrizione, marca, unita, quantita, listino, sconto1, sconto2,
   //   rincaro, extra, sconto_noto, netto_dichiarato, netto, variante, nota,
   //   avvisi[] (testo), unita_sigla
-  function preparaRighe(righeAI) {
+  // opz.tasseNuove (v8.0, con RF_31): la riga della tassa NON si somma qui. Resta una riga con r.tassa = { descrizione, importo }
+  // e la decide applicaTasse quando si sa il fornitore (regola controllata «la riga sopra», se no «tassa da assegnare»).
+  function preparaRighe(righeAI, opz) {
+    var nuove = !!(opz && opz.tasseNuove)
     var out = []
     ;(righeAI || []).forEach(function (r) {
       var desc = String(r.descrizione || '').replace(/\s+/g, ' ').trim()
       var eTassa = r.tassa === true || RE_TASSA.test(desc)
-      if (eTassa && out.length) {
+      if (eTassa && !nuove && out.length) {
         // La tassa CO2 / Ambiente si somma come extra alla riga sopra.
         var sopra = out[out.length - 1]
         var importo = numero(r.listino != null ? r.listino : r.netto_dichiarato)
@@ -269,6 +278,7 @@ var RFC = (function () {
           sopra.extra = arrotonda((sopra.extra || 0) + importo, 4)
           sopra.netto = nettoBase(sopra.listino, sopra.sconto1, sopra.sconto2, sopra.rincaro, sopra.extra)
           sopra.info.push('Tassa aggiunta come extra: ' + desc + ' ' + fmt(importo))
+          sopra.tasse.push({ descrizione: desc, importo: importo })
         }
         return
       }
@@ -296,6 +306,8 @@ var RFC = (function () {
         marca: r.marca ? String(r.marca).trim() : null,
         unita: r.unita ? String(r.unita).trim() : null,
         unita_sigla: siglaUnita(r.unita),
+        tassa: eTassa && nuove ? { descrizione: desc, importo: listino } : null,   // v8.0: riga di tassa, la decide applicaTasse
+        tasse: [],                           // v8.0: tasse sommate in questo prezzo (dentro l'extra)
         quantita: numero(r.quantita),
         listino: listino,
         sconto1: campi.sconto1, sconto2: campi.sconto2, rincaro: campi.rincaro,
@@ -319,6 +331,76 @@ var RFC = (function () {
       }
     })
     return out
+  }
+
+  // ── Tasse dei fornitori (v8.0, Umberto 20.11.2026) ─────────────────────────
+  // La riga di una tassa va all'articolo a cui si riferisce = la riga subito PRIMA nell'offerta, ma solo se per quel fornitore
+  // è controllato (rf_fornitori.tasse_riga_prima). Altrimenti, o se qualcosa non torna (prima riga, unità o quantità diverse,
+  // importo mancante): «tassa da assegnare», sceglie il titolare. Mai indovinare.
+  function nomeTassa(desc) {
+    var d = String(desc || '')
+    if (/co2/i.test(d)) return 'tassa CO2'
+    if (/rplp|ttpcp|lsva|traffico pesante/i.test(d)) return 'tassa RPLP'
+    if (/smaltim/i.test(d)) return 'tassa smaltimento'
+    if (/vrg|recycl|riciclag|raee|conai/i.test(d)) return 'tassa riciclaggio'
+    if (/ambient/i.test(d)) return 'tassa ambiente'
+    return 'tassa'
+  }
+  // somma la tassa (riga t) al prezzo della riga «sopra»: extra + importo, netto di nuovo, la tassa ricordata in sopra.tasse
+  function sommaTassa(sopra, t, motivo) {
+    var importo = numero(t.tassa ? t.tassa.importo : t.listino)
+    if (importo == null || !(importo > 0)) return false
+    sopra.extra = arrotonda((Number(sopra.extra) || 0) + importo, 4)
+    sopra.netto = nettoBase(sopra.listino, sopra.sconto1, sopra.sconto2, sopra.rincaro, sopra.extra)
+    sopra.tasse = (sopra.tasse || []).concat([{ descrizione: t.tassa ? t.tassa.descrizione : t.descrizione, importo: importo, motivo: motivo || null }])
+    sopra.info = (sopra.info || []).filter(function (x) { return !/^Tassa sommata:/.test(x) })
+    sopra.info.push('Tassa sommata: ' + testoTasse(sopra.netto, sopra.tasse, 1))
+    // il netto del fornitore si controlla di nuovo con la tassa dentro
+    sopra.avvisi = (sopra.avvisi || []).filter(function (x) { return !/^Il netto del fornitore non torna/.test(x) })
+    sopra.netto_non_torna = false
+    if (sopra.sconto_noto && nettoNonTorna(sopra.netto_dichiarato, sopra.netto, sopra.extra)) {
+      sopra.avvisi.push('Il netto del fornitore non torna: lui scrive ' + fmt(sopra.netto_dichiarato) + ', il calcolo dà ' + fmt(sopra.netto))
+      sopra.netto_non_torna = true
+    }
+    return true
+  }
+  // opz.rigaPrima = true se per questo fornitore è controllato che la tassa va alla riga sopra; opz.unita = unità dell'app (alias).
+  // Ritorna le righe SENZA le tasse sommate; le altre tasse restano con r.tassaDaAssegnare e un avviso giallo.
+  function applicaTasse(righe, opz) {
+    var rigaPrima = !!(opz && opz.rigaPrima), unita = opz && opz.unita
+    var out = []
+    ;(righe || []).forEach(function (r, i) {
+      if (!r.tassa || r.tassaValutata) { out.push(r); return }
+      r.tassaValutata = true
+      // la riga SUBITO prima nel documento (anche se era una tassa già sommata: allora non si sa, resta gialla)
+      var prima = i > 0 ? righe[i - 1] : null
+      var sopra = prima && !prima.tassa ? prima : null
+      var importo = numero(r.tassa.importo)
+      var perche = null
+      if (!rigaPrima) perche = 'per questo fornitore la regola «la tassa va all\'articolo sopra» non è ancora controllata'
+      else if (!sopra) perche = 'non c\'è un articolo subito sopra (prima riga, o sopra c\'è un\'altra tassa)'
+      else if (importo == null || !(importo > 0)) perche = 'l\'importo della tassa non si legge'
+      else if (r.unita && sopra.unita && !stessaUnita(r.unita, sopra.unita, unita)) perche = 'unità diverse (tassa per ' + r.unita + ', articolo per ' + sopra.unita + ')'
+      else if (r.quantita != null && sopra.quantita != null && Math.abs(Number(r.quantita) - Number(sopra.quantita)) > 1e-9) perche = 'quantità diverse (tassa ' + fmt(r.quantita, 2) + ', articolo ' + fmt(sopra.quantita, 2) + ')'
+      if (!perche) { sommaTassa(sopra, r, 'regola del fornitore: la riga subito sopra'); return }
+      r.tassaDaAssegnare = { descrizione: r.tassa.descrizione, importo: importo, motivo: perche, proposta: sopra ? out.indexOf(sopra) : null, propostaRiga: sopra }   // propostaRiga: la riga stessa (gli indici cambiano quando una tassa si somma)
+      r.avvisi = (r.avvisi || []).concat(['Tassa da assegnare: ' + perche])
+      out.push(r)
+    })
+    return out
+  }
+  // «netto 3.38 + tassa CO2 0.15 = 3.53»: netto = prezzo CON le tasse per unità del fornitore; fattore = conversione all'unità dell'articolo.
+  // Se i centesimi arrotondati non tornano a vista, si scrivono 4 decimali: la somma scritta deve sempre tornare.
+  function testoTasse(netto, tasse, fattore) {
+    if (netto == null || !tasse || !tasse.length) return ''
+    var f = Number(fattore) || 1
+    var tot = Number(netto) / f
+    var parti = tasse.map(function (x) { return { nome: nomeTassa(x.descrizione), v: Number(x.importo) / f } })
+    var senza = tot - parti.reduce(function (s, x) { return s + x.v }, 0)
+    function testo(d) { return 'netto ' + fmt(senza, d) + parti.map(function (x) { return ' + ' + x.nome + ' ' + fmt(x.v, d) }).join('') + ' = ' + fmt(tot, d) }
+    function cent(x) { return Math.round(arrotonda(x, 2) * 100) }
+    var torna = cent(senza) + parti.reduce(function (s, x) { return s + cent(x.v) }, 0) === cent(tot)
+    return testo(torna ? 2 : 4)
   }
 
   // ── Formati svizzeri ───────────────────────────────────────────────────────
@@ -388,6 +470,7 @@ var RFC = (function () {
     descrizioneNorm: descrizioneNorm, nomeNorm: nomeNorm,
     codiceValido: codiceValido, perchéCodiceNonValido: perchéCodiceNonValido, proponiCodice: proponiCodice,
     siglaUnita: siglaUnita, stessaUnita: stessaUnita, proponiFattore: proponiFattore, preparaRighe: preparaRighe,
+    eTassa: eTassa, nomeTassa: nomeTassa, sommaTassa: sommaTassa, applicaTasse: applicaTasse, testoTasse: testoTasse,
     PASSO_CHF_DI_BASE: PASSO_CHF_DI_BASE, perEccesso: perEccesso, nettoChf: nettoChf,
     fmt: fmt, fmtPct: fmtPct, fmtData: fmtData, timbro: timbro, oggiISO: oggiISO, dataISO: dataISO
   }
