@@ -261,9 +261,10 @@ async function disegnaFornitore(param) {
       '<label class="scelta"><input type="checkbox" id="fs-pacchi"' + (r && r.solo_pacchi_interi ? ' checked' : '') + '> Vende solo pacchi interi (i suoi prezzi compaiono come «prezzo grandi quantità»)</label>' +
       '<label class="scelta"><input type="checkbox" id="fs-codice"' + (r && r.abbina_solo_codice ? ' checked' : '') + '> Abbina le sue offerte SOLO per codice (cambia i nomi delle qualità, es. Agrop)</label>' +
       // v8.0: la regola delle tasse la decide solo il titolare (il database lo controlla)
-      (RF.tasse && RF.tasse.attive ? '<label class="scelta"><input type="checkbox" id="fs-tasse"' + (r && RF.tasse.rigaPrima[r.id] ? ' checked' : '') + (RF.titolare ? '' : ' disabled') +
-        '> 🧾 Tasse (CO2, ambiente…): la riga della tassa va all\'articolo subito sopra (controllato)' + (RF.titolare ? '' : ' — la cambia solo il titolare') + '</label>' +
-        '<div class="aiuto">Spento: all\'import la tassa resta gialla «tassa da assegnare» e la sceglie il titolare.</div>' : '') +
+      // (solo per un fornitore che ha già la sua scheda: uno nuovo nasce con il valore di base del database, con RF_33 acceso)
+      (RF.tasse && RF.tasse.attive && r ? '<label class="scelta"><input type="checkbox" id="fs-tasse"' + (RF.tasse.rigaPrima[r.id] ? ' checked' : '') + (RF.titolare ? '' : ' disabled') +
+        '> 🧾 Tasse (CO2, ambiente…): la riga della tassa va all\'articolo subito sopra' + (RF.titolare ? '' : ' — la cambia solo il titolare') + '</label>' +
+        '<div class="aiuto">Acceso: all\'import la tassa si somma da sola all\'articolo sopra; resta gialla «tassa da assegnare» solo se non è chiaro (sopra non c\'è un articolo, due tasse di fila, unità diversa). Spento: sempre gialla, sceglie il titolare.</div>' : '') +
       '<label for="fs-trasporto">Note sul trasporto</label><input id="fs-trasporto" value="' + esc((r && r.note_trasporto) || '') + '">' +
       '<label for="fs-note">Note</label><textarea id="fs-note" rows="4">' + esc((r && r.note) || '') + '</textarea>' +
       (r ? '<p class="aiuto">Creato: ' + esc(RFC.timbro(r.creato_iniziali, r.creato_il)) + (r.modificato_il ? ' · modificato: ' + esc(RFC.timbro(r.modificato_iniziali, r.modificato_il)) : '') + '</p>' : '') +

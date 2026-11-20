@@ -253,6 +253,8 @@ var RFC = (function () {
   // v8.0 (Umberto 20.11.2026): anche RPLP / TTPCP / LSVA (traffico pesante), VRG (riciclaggio), CONAI, eco-contributo.
   // NON sono tasse: «tassa d'uso» delle palette (deposito), «smaltimento …» venduto come servizio (prezzo proprio).
   var RE_TASSA = /(tassa|tasse|contributo|tax|taxe|abgabe|geb(ü|ue)hr).{0,20}(co2|ambient|smaltim|raee|vrg|recycl|riciclag|rplp|ttpcp|lsva)|(co2|ambient).{0,10}(tassa|contributo)|\b(rplp|ttpcp|lsva|vrg|conai)\b|eco-?contribut/i
+  // v8.0: righe che NON sono un articolo (anche se hanno una cifra): una tassa sotto di loro resta gialla
+  var NON_ARTICOLO = /^\s*(sub\s*-?\s*totale|totale|subtotal|total|zwischensumme|summe|sconto|ribasso|abzug|rabatt|skonto|iva\b|mwst|tva\b|arrotondamento)/i
   function eTassa(r) {
     var desc = String((r && r.descrizione) || '')
     return (r && r.tassa === true) || RE_TASSA.test(desc)
@@ -267,6 +269,7 @@ var RFC = (function () {
   function preparaRighe(righeAI, opz) {
     var nuove = !!(opz && opz.tasseNuove)
     var out = []
+    var saltata = false   // v8.0: la riga del documento subito prima non è entrata (testo, subtotale senza prezzo…)
     ;(righeAI || []).forEach(function (r) {
       var desc = String(r.descrizione || '').replace(/\s+/g, ' ').trim()
       var eTassa = r.tassa === true || RE_TASSA.test(desc)
@@ -294,7 +297,12 @@ var RFC = (function () {
         scontoNoto = false
         avvisi.push('Sconto non noto: il documento dà solo il netto')
       }
-      if (listino == null) return                       // nessun prezzo: la riga non entra
+      if (listino == null) {                            // nessun prezzo: la riga non entra
+        // v8.0: una tassa senza importo letto non sparisce in silenzio: avviso sulla riga sopra (che allora non si conferma «in blocco»)
+        if (nuove && eTassa && out.length) out[out.length - 1].avvisi.push('Sotto questa riga c\'è una tassa («' + desc + '») senza importo letto: controlla il documento')
+        saltata = true
+        return
+      }
       var extra = numero(r.extra) || 0
       var netto = nettoBase(listino, campi.sconto1, campi.sconto2, campi.rincaro, extra)
       var codice = r.codice ? String(r.codice).replace(/^\[|\]$/g, '').trim() : null
@@ -308,6 +316,7 @@ var RFC = (function () {
         unita_sigla: siglaUnita(r.unita),
         tassa: eTassa && nuove ? { descrizione: desc, importo: listino } : null,   // v8.0: riga di tassa, la decide applicaTasse
         tasse: [],                           // v8.0: tasse sommate in questo prezzo (dentro l'extra)
+        dopoRigaSaltata: saltata,            // v8.0: subito sopra, nel documento, c'era una riga senza prezzo
         quantita: numero(r.quantita),
         listino: listino,
         sconto1: campi.sconto1, sconto2: campi.sconto2, rincaro: campi.rincaro,
@@ -321,6 +330,7 @@ var RFC = (function () {
         avvisi: avvisi,                      // avvisi veri: bloccano «Conferma tutte»
         info: []                             // informazioni (es. tassa sommata)
       })
+      saltata = false
     })
     // il controllo del netto dichiarato si fa DOPO aver sommato le tasse
     out.forEach(function (x) {
@@ -334,9 +344,9 @@ var RFC = (function () {
   }
 
   // ── Tasse dei fornitori (v8.0, Umberto 20.11.2026) ─────────────────────────
-  // La riga di una tassa va all'articolo a cui si riferisce = la riga subito PRIMA nell'offerta, ma solo se per quel fornitore
-  // è controllato (rf_fornitori.tasse_riga_prima). Altrimenti, o se qualcosa non torna (prima riga, unità o quantità diverse,
-  // importo mancante): «tassa da assegnare», sceglie il titolare. Mai indovinare.
+  // La riga di una tassa va all'articolo a cui si riferisce = la riga subito PRIMA nell'offerta (rf_fornitori.tasse_riga_prima: con RF_33
+  // accesa per tutti; il titolare la può spegnere per un fornitore). Giallo «tassa da assegnare», sceglie il titolare, SOLO se non è chiaro:
+  // sopra non c'è un articolo (prima riga, riga senza prezzo, subtotale, sconto…), due tasse di fila, unità diversa, importo mancante.
   function nomeTassa(desc) {
     var d = String(desc || '')
     if (/co2/i.test(d)) return 'tassa CO2'
@@ -377,12 +387,17 @@ var RFC = (function () {
       var sopra = prima && !prima.tassa ? prima : null
       var importo = numero(r.tassa.importo)
       var perche = null
-      if (!rigaPrima) perche = 'per questo fornitore la regola «la tassa va all\'articolo sopra» non è ancora controllata'
-      else if (!sopra) perche = 'non c\'è un articolo subito sopra (prima riga, o sopra c\'è un\'altra tassa)'
+      // Umberto 20.11 notte: regola per TUTTI i fornitori; giallo SOLO se non è chiaro: (a) sopra non c'è un articolo (prima riga,
+      // riga senza prezzo, subtotale, sconto, testo); (b) due tasse di fila; (c) unità diversa. La quantità non conta (sue parole).
+      if (!rigaPrima) perche = (opz && opz.motivoNo) || 'per questo fornitore il titolare ha spento la regola «la tassa va all\'articolo sopra»'
+      else if (!prima) perche = 'è la prima riga: sopra non c\'è un articolo'
+      else if (prima.tassa) perche = 'due tasse di fila: sopra c\'è un\'altra tassa, non un articolo'
+      else if (r.dopoRigaSaltata) perche = 'subito sopra, nel documento, c\'è una riga senza prezzo (testo, subtotale…): non un articolo'
+      else if (NON_ARTICOLO.test(prima.descrizione || '')) perche = 'subito sopra c\'è «' + prima.descrizione + '» (subtotale, sconto, totale…): non un articolo'
       else if (importo == null || !(importo > 0)) perche = 'l\'importo della tassa non si legge'
       else if (r.unita && sopra.unita && !stessaUnita(r.unita, sopra.unita, unita)) perche = 'unità diverse (tassa per ' + r.unita + ', articolo per ' + sopra.unita + ')'
-      else if (r.quantita != null && sopra.quantita != null && Math.abs(Number(r.quantita) - Number(sopra.quantita)) > 1e-9) perche = 'quantità diverse (tassa ' + fmt(r.quantita, 2) + ', articolo ' + fmt(sopra.quantita, 2) + ')'
-      if (!perche) { sommaTassa(sopra, r, 'regola del fornitore: la riga subito sopra'); return }
+      if (perche && (prima && prima.tassa || r.dopoRigaSaltata || (prima && NON_ARTICOLO.test(prima.descrizione || '')))) sopra = null   // niente proposta se sopra non è un articolo
+      if (!perche) { sommaTassa(sopra, r, 'regola: la riga subito sopra'); return }
       r.tassaDaAssegnare = { descrizione: r.tassa.descrizione, importo: importo, motivo: perche, proposta: sopra ? out.indexOf(sopra) : null, propostaRiga: sopra }   // propostaRiga: la riga stessa (gli indici cambiano quando una tassa si somma)
       r.avvisi = (r.avvisi || []).concat(['Tassa da assegnare: ' + perche])
       out.push(r)

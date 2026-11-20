@@ -613,9 +613,15 @@ async function preparaAbbinamento() {
   IMP.fornitoreId = await assicuraFornitoreRadar(IMP.contattoId)
   IMP.fornitore = fornitoreDaId(IMP.fornitoreId)
   var rad = IMP.fornitore.radar || {}
-  // v8.0: le tasse. Regola «la riga sopra» solo se per questo fornitore è controllata; se no gialle «tassa da assegnare».
+  // v8.0: le tasse. Regola «la riga sopra» se per questo fornitore è accesa (con RF_33 per tutti, anche i fornitori appena creati);
+  // si legge dal database ADESSO (il fornitore può essere nato in questo import). Se non si legge: tutte gialle, mai indovinare.
   if (RF.tasse && RF.tasse.attive) {
-    IMP.righe = RFC.applicaTasse(IMP.righe, { rigaPrima: !!RF.tasse.rigaPrima[IMP.fornitoreId], unita: RF.unita })
+    var rr = await conRiprova(function () { return sb.from('rf_fornitori').select('id,tasse_riga_prima').eq('id', IMP.fornitoreId) })
+    var regola = !rr.error && rr.data && rr.data.length === 1 ? rr.data[0].tasse_riga_prima === true : false
+    var letta = !rr.error && rr.data && rr.data.length === 1
+    RF.tasse.rigaPrima[IMP.fornitoreId] = regola
+    IMP.righe = RFC.applicaTasse(IMP.righe, { rigaPrima: regola, unita: RF.unita,
+      motivoNo: letta ? null : 'la regola delle tasse di questo fornitore non si legge (esci e rientra; se continua, avvisa il titolare)' })
     IMP.righe.forEach(function (r, i) { r.i = i })
   }
   IMP.tipoNuovi = (rad.attivita || []).indexOf('Subappalti') >= 0 ? 'Subappalto' : 'Materiale'
