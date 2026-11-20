@@ -19,6 +19,7 @@ async function disegnaCerca() {
         '<button type="button" class="btn" id="c-esporta">⬇️ Esporta listino</button>' +
         '<button type="button" class="btn btn-primario" id="c-nuovo">＋ Nuovo articolo</button>' +
       '</div></div>' +
+    (RF.titolare ? '<div class="gruppo-btn" id="c-elimina-box" style="margin-bottom:8px"></div>' : '') +   // v8.1: «🗑️ Elimina i selezionati», solo titolare
     '<div class="barra-ricerca">' +
       '<div class="campo"><span class="lente" aria-hidden="true">🔍</span>' +
         '<input id="c-testo" type="search" placeholder="Cerca: es. abete 19, velux sk06…" autocomplete="off" aria-label="Cerca articolo" /></div>' +
@@ -43,6 +44,7 @@ async function disegnaCerca() {
   if (el('c-archiviati')) el('c-archiviati').addEventListener('change', function () { CERCA.archiviati = this.checked; elencoCerca() })
   el('c-nuovo').addEventListener('click', function () { finestraArticolo(null, function (a) { vai('articolo', a.id) }) })
   el('c-esporta').addEventListener('click', esportaListino)
+  aggiornaTastoElimina()
   collegaBannerTasse(el('c-tasse'))
   el('c-testo').focus()
   elencoCerca()
@@ -151,19 +153,20 @@ async function elencoCerca() {
   var mostrati = trovati.slice(0, CERCA.quanti)
   html('c-risultati', mostrati.map(function (a) {
     var prezzo = prezzoElenco(a)
-    return '<button type="button" class="riga" data-id="' + a.id + '">' +
+    return rigaConSpunta(a, '<button type="button" class="riga" data-id="' + a.id + '">' +
       '<div class="foto-mini" data-foto="' + esc(a.foto_principale || '') + '">' + (a.foto_principale || a.tipo !== 'Materiale' ? '' : '<span aria-hidden="true">📷</span>') + '</div>' +
       '<div class="corpo"><div class="codice">' + esc(a.codice) + '</div>' +
         '<div class="desc">' + esc(a.descrizione) + '</div>' +
         '<div class="dim piccolo">' + esc(a.categoria) + ' · ' + esc(a.tipo) + ' · unità ' + esc(a.unita) + '</div>' +
         '<div class="tags" style="margin-top:4px">' + avvisiArticolo(a) + '</div></div>' +
-      '<div class="prezzo">' + prezzo + '</div></button>'
+      '<div class="prezzo">' + prezzo + '</div></button>')
   }).join('') + (trovati.length > mostrati.length
     ? '<button type="button" class="btn" id="c-altri">Mostra altri ' + Math.min(100, trovati.length - mostrati.length) + '</button>' : '')
     || '<div class="vuoto">Nessun articolo trovato. Prova con meno parole, oppure ＋ Nuovo articolo.</div>')
   el('c-risultati').querySelectorAll('.riga').forEach(function (b) {
     b.addEventListener('click', function () { vai('articolo', b.dataset.id) })
   })
+  collegaSpunte(el('c-risultati'))
   if (el('c-altri')) el('c-altri').addEventListener('click', function () { CERCA.quanti += 100; elencoCerca() })
   // miniature (link firmati)
   var nodi = Array.from(el('c-risultati').querySelectorAll('[data-foto]')).filter(function (n) { return n.dataset.foto })

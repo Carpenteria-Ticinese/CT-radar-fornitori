@@ -342,3 +342,16 @@ details#cv-rotolo summary { cursor: pointer; min-height: 44px; display: flex; al
 .tassa-blocco { margin-top: 8px; padding: 8px 10px; border-radius: 8px; background: var(--warn-bg); color: var(--warn); border: 2px solid #fcd34d; }
 .tassa-blocco select { max-width: 100%; }
 .tassa-blocco [data-tassa-err] .banner { margin: 8px 0 0; }
+
+/* v8.1: «Elimina i selezionati» (solo titolare): la spunta accanto alla riga, grande per i guanti */
+.riga-scelta { display: flex; align-items: stretch; gap: 6px; min-width: 0; }
+.riga-scelta .riga { flex: 1 1 auto; min-width: 0; }
+.riga-scelta .spunta { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; flex: 0 0 56px; border: 2px solid var(--border); border-radius: 10px; cursor: pointer; font-size: 13px; background: var(--surface); }
+.riga-scelta .spunta input { width: 28px; height: 28px; margin: 0; cursor: pointer; }
+.riga-scelta.scelta .spunta { border-color: #b91c1c; background: #fee2e2; }
+#el-password { font-size: 1.15rem; }
+@media (max-width: 640px) {
+  .riga-scelta { flex-direction: column; gap: 0; }
+  .riga-scelta .spunta { flex: 0 0 auto; flex-direction: row; justify-content: flex-start; gap: 10px; padding: 6px 12px; border-bottom: 0; border-radius: 10px 10px 0 0; font-size: 15px; }
+  .riga-scelta .riga { border-top-left-radius: 0; border-top-right-radius: 0; }
+}
