@@ -49,11 +49,9 @@ async function disegnaImpostazioni() {
     '<div class="scheda"><h2>💾 Spazio usato (piano gratuito: 1 GB)</h2><div id="im-spazio" class="caricamento">⏳</div></div>' +
     '<div class="scheda"><h2>🤖 Costo delle letture AI</h2><div id="im-costi" class="caricamento">⏳</div></div>' +
     '<div class="scheda"><h2>📦 Archiviati</h2><div id="im-arch"></div></div>' +
-    '<div class="scheda"><h2>🗑️ Registro delle eliminazioni</h2><p class="aiuto">Articoli cancellati o archiviati con «🗑️ Elimina i selezionati». Lo vede solo il titolare.</p><div id="im-registro" class="caricamento">⏳</div></div>'
+    '<div class="scheda"><h2>🗑️ Registro delle eliminazioni</h2><p class="aiuto">Ora sta nel Cestino: 🔍 Cerca → «🗑️ Cestino». Lo vedono titolare e responsabile.</p></div>'
 
   el('im-salva').addEventListener('click', salvaImpostazioni)
-  htmlRegistroEliminazioni().then(function (h) { var b = el('im-registro'); if (b) { b.classList.remove('caricamento'); b.innerHTML = h } },
-    function (e) { var b = el('im-registro'); if (b) { b.classList.remove('caricamento'); b.innerHTML = banner('err', esc('Registro non letto: ' + spiegaErrore(e))) } })
   el('im-prova').addEventListener('click', async function () {
     var url = el('im-worker').value.trim()
     if (!url) return html('im-prova-esito', banner('warn', 'Scrivi l\'indirizzo del Worker.'))
@@ -177,7 +175,7 @@ async function costi() {
 }
 
 function archiviati() {
-  var art = RF.articoli.filter(function (a) { return a.archiviato })
+  var art = RF.articoli.filter(function (a) { return a.archiviato && !a.nel_cestino })   // v8.1: quelli nel 🗑️ Cestino stanno nel Cestino
   var forn = RF.fornitori.filter(function (f) { return f.radar && f.radar.archiviato })
   html('im-arch', (art.length || forn.length)
     ? '<p>Articoli: ' + (art.map(function (a) { return '<a href="#articolo=' + a.id + '">' + esc(a.codice) + '</a>' }).join(' · ') || '–') + '</p>' +

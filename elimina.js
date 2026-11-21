@@ -1,24 +1,31 @@
-// Materiali — elimina.js (v8.1, Umberto 20.11.2026): «🗑️ Elimina i selezionati».
-// SOLO il titolare. Spunta su ogni riga di Cerca → «🗑️ Elimina i selezionati (N)» → finestra con l'elenco: per ogni articolo dove è usato
-// e cosa succede. Il database decide (RF_34, rf_uso_articoli / rf_elimina_articoli): usato (Preventivi, Contabilità, richieste, tasse,
-// foto, registri) → si ARCHIVIA (sparisce dalla lista, resta nello storico); mai usato → si CANCELLA davvero con i suoi prezzi.
-// Prima di fare: la password del login in uso (riconferma, signInWithPassword). Mai salvata, mai mostrata, il campo si svuota sempre.
-// Ogni articolo va nel registro rf_registro_eliminazioni (chi, quando, cosa, riepilogo, copia dei dati), che vede solo il titolare (⚙️ Impostazioni).
-// Senza RF_34 sul database: il tasto c'è, la finestra dice «non ancora attivo» e non fa niente.
+// Materiali — elimina.js (v8.1, Umberto 20.11.2026; cestino e Giovanni: risposte 21–23 del 21.11.2026).
+// «🗑️ Elimina i selezionati»: titolare E responsabile (Giovanni), con la sua password. Spunta su ogni riga di Cerca → finestra con l'elenco:
+// per ogni articolo dove è usato e cosa succede. Il database decide (RF_34 v2, rf_uso_articoli / rf_elimina_articoli):
+//   usato (Preventivi, Contabilità, richieste, tasse, registri dei lavori SQL…) → si ARCHIVIA (come prima);
+//   mai usato (anche con foto) → va nel 🗑️ CESTINO per 30 giorni: sparisce da Cerca, da Preventivi e dall'import, ma resta tutto
+//   (prezzi, memoria, preferito, foto). «♻️ Recupera» lo rimette com'era. Dopo 30 giorni si cancella per sempre: lo fa l'app da sola
+//   quando titolare o responsabile aprono Materiali (prima toglie i file delle foto dal bucket, poi il database cancella le righe).
+// Prima di eliminare: la password del login in uso (riconferma, signInWithPassword). Mai salvata, mai mostrata, il campo si svuota sempre.
+// Registro rf_registro_eliminazioni (chi, quando, cosa, riepilogo, copia dei dati): nel 🗑️ Cestino, lo vedono titolare e responsabile.
+// Senza RF_34 sul database: i tasti ci sono, le finestre dicono «non ancora attivo» e non fanno niente.
 
 'use strict'
 
-var ELIMINA = { scelti: {} }   // id articolo → true
+var ELIMINA = { scelti: {}, svuotaInCorso: null }   // id articolo → true
+var CESTINO_GIORNI = 30                            // solo per i testi: le date vere (scade_il) le scrive il database
 
+function puoEliminare() { return RF.ruolo === 'titolare' || RF.ruolo === 'responsabile' }
 function nScelti() { return Object.keys(ELIMINA.scelti).length }
 function funzioneMancante(e) {
   var t = String((e && (e.code || '')) + ' ' + (e && (e.message || '')))
   return /PGRST202|42883|Could not find the function|does not exist/i.test(t)
 }
+function tabellaMancante(e) { return /PGRST205|42P01|Could not find the table/i.test(String((e && e.code) + ' ' + (e && e.message))) }
+function dataBreve(t) { return t ? RFC.timbro('', t).replace(/^\?\? · /, '') : '' }
 
-// La riga di Cerca con la spunta (solo titolare). La riga resta il bottone di prima: la spunta sta accanto, non dentro.
+// La riga di Cerca con la spunta. La riga resta il bottone di prima: la spunta sta accanto (sul telefono sopra), non dentro.
 function rigaConSpunta(a, rigaHtml) {
-  if (!RF.titolare) return rigaHtml
+  if (!puoEliminare()) return rigaHtml
   var on = !!ELIMINA.scelti[a.id]
   return '<div class="riga-scelta' + (on ? ' scelta' : '') + '"><label class="spunta" title="Seleziona per eliminare">' +
     '<input type="checkbox" data-scegli="' + esc(a.id) + '"' + (on ? ' checked' : '') + ' aria-label="Seleziona ' + esc(a.codice) + '">' +
@@ -26,10 +33,11 @@ function rigaConSpunta(a, rigaHtml) {
 }
 
 function tastoElimina() {
-  if (!RF.titolare) return ''
-  var n = nScelti()
+  if (!puoEliminare()) return ''
+  var n = nScelti(), nc = (RF.cestino && RF.cestino.righe ? RF.cestino.righe.length : 0)
   return '<button type="button" class="btn btn-pericolo" id="c-elimina"' + (n ? '' : ' disabled') + '>🗑️ Elimina i selezionati (' + n + ')</button>' +
-    (n ? '<button type="button" class="btn" id="c-togli-scelta">↩️ Togli la selezione</button>' : '')
+    (n ? '<button type="button" class="btn" id="c-togli-scelta">↩️ Togli la selezione</button>' : '') +
+    '<button type="button" class="btn" id="c-cestino">🗑️ Cestino (' + nc + ')</button>'
 }
 
 function aggiornaTastoElimina() {
@@ -37,6 +45,7 @@ function aggiornaTastoElimina() {
   if (!box) return
   box.innerHTML = tastoElimina()
   if (el('c-elimina')) el('c-elimina').addEventListener('click', function () { finestraElimina().catch(function (e) { avvisa('err', esc('Non riuscito: ' + spiegaErrore(e))) }) })
+  if (el('c-cestino')) el('c-cestino').addEventListener('click', function () { finestraCestino().catch(function (e) { avvisa('err', esc('Cestino non aperto: ' + spiegaErrore(e))) }) })
   if (el('c-togli-scelta')) el('c-togli-scelta').addEventListener('click', function () {
     ELIMINA.scelti = {}; aggiornaTastoElimina()
     document.querySelectorAll('[data-scegli]').forEach(function (c) { c.checked = false; c.closest('.riga-scelta').classList.remove('scelta') })
@@ -53,6 +62,16 @@ function collegaSpunte(contenitore) {
   })
 }
 
+// Il cestino letto con gli articoli (caricaArticoli): a.nel_cestino = { quando, scade_il, chi_iniziali }. Senza RF_34: attivo = false.
+async function leggiCestino() {
+  var r = await conRiprova(function () { return sb.from('rf_cestino').select('articolo_id,quando,scade_il,chi_iniziali').order('quando', { ascending: false }) })
+  if (r.error) {
+    if (tabellaMancante(r.error)) return { attivo: false, righe: [], errore: null }
+    return { attivo: true, righe: [], errore: r.error }
+  }
+  return { attivo: true, righe: r.data || [], errore: null }
+}
+
 // voce di uso → testo («legami di Preventivi (catalogo): 2»)
 function testoUso(voci) {
   var t = (voci || []).filter(function (v) { return v.si_tiene })
@@ -60,11 +79,21 @@ function testoUso(voci) {
 }
 function testoViaCon(voci) {
   var t = (voci || []).filter(function (v) { return !v.si_tiene })
-  return t.map(function (v) { return v.quanti + ' ' + v.dove }).join(', ')
+  return t.map(function (v) { return v.quanti + ' ' + (v.quanti === 1 && v.dove === 'prezzi' ? 'prezzo' : v.dove) }).join(', ')
+}
+// fornitore · prezzo dell'articolo (regola di Umberto: mai un codice da solo)
+function fornitorePrezzo(a) {
+  var u = a && a.usato && a.usato.riga
+  // nel Cestino l'articolo è archiviato: la regola non sceglie i suoi prezzi; si mostra quello che sceglierebbe da vivo (stessa regola)
+  if (!u && a && a.nel_cestino && a.righe_prezzo && a.righe_prezzo.length) {
+    var s = prezzoUsato(a.righe_prezzo.map(function (p) { return Object.assign({}, p, { articolo_archiviato: false }) }))
+    u = s && s.riga
+  }
+  return u ? esc(u.fornitore_nome) + ' · ' + RFC.fmt(u.arrivato_chf) + ' CHF/' + esc(a.unita || '') + (u.data_prezzo ? ' · ' + esc(RFC.fmtData(u.data_prezzo)) : '') : 'nessun prezzo usato'
 }
 
 async function finestraElimina() {
-  if (!RF.titolare) return
+  if (!puoEliminare()) return
   var ids = Object.keys(ELIMINA.scelti)
   if (!ids.length) return toast('Nessun articolo selezionato.')
   if (ids.length > 200) return avvisa('warn', 'Troppi articoli insieme (più di 200): selezionane meno.')
@@ -78,8 +107,9 @@ async function finestraElimina() {
   // il database deve rispondere per ogni articolo scelto: zero o meno righe = errore, mai una finestra vuota
   if (righe.length !== ids.length) throw new Error('il database ha risposto per ' + righe.length + ' articoli su ' + ids.length + ': esci e rientra')
   var mancanti = righe.filter(function (x) { return !x.trovato })
+  var gia = righe.filter(function (x) { return x.trovato && x.azione === 'gia_nel_cestino' })
   var arch = righe.filter(function (x) { return x.trovato && x.azione === 'archivia' })
-  var canc = righe.filter(function (x) { return x.trovato && x.azione === 'cancella' })
+  var cest = righe.filter(function (x) { return x.trovato && x.azione === 'cestino' })
   function riga(x) {
     var a = articoloDaId(x.id) || {}, u = a.usato && a.usato.riga
     return '<tr><td data-et="Articolo"><span class="mono">' + esc(x.codice) + '</span><br><span class="piccolo">' + esc(x.descrizione || '') + '</span>' +
@@ -89,23 +119,25 @@ async function finestraElimina() {
       '<td data-et="Dove è usato">' + esc(testoUso(x.voci)) + '</td>' +
       '<td data-et="Cosa succede">' + (x.azione === 'archivia'
         ? tag('warn', '🗄️', 'Si ARCHIVIA (è usato)')
-        : tag('err', '🗑️', 'Si CANCELLA davvero') + (testoViaCon(x.voci) ? '<br><span class="piccolo">con ' + esc(testoViaCon(x.voci)) + '</span>' : '')) + '</td></tr>'
+        : tag('err', '🗑️', 'Va nel CESTINO (' + CESTINO_GIORNI + ' giorni)') + (testoViaCon(x.voci) ? '<br><span class="piccolo">con ' + esc(testoViaCon(x.voci)) + '</span>' : '')) + '</td></tr>'
   }
   var testa = '<thead><tr><th>Articolo</th><th>Fornitore</th><th class="num">Prezzo</th><th>Dove è usato</th><th>Cosa succede</th></tr></thead>'
   apriFinestra({
     titolo: '🗑️ Elimina ' + ids.length + (ids.length === 1 ? ' articolo' : ' articoli'), larga: true,
     html: (mancanti.length ? banner('err', mancanti.length + ' articoli scelti non ci sono più (forse già cancellati): chiudi e ricarica.') : '') +
-      '<p><strong>Si cancellano davvero: ' + canc.length + '</strong> (mai usati: spariscono con i loro prezzi; la copia resta nel registro).<br>' +
+      (gia.length ? banner('err', gia.length + ' articoli scelti sono già nel Cestino: chiudi e ricarica.') : '') +
+      '<p><strong>Vanno nel Cestino: ' + cest.length + '</strong> (mai usati: spariscono subito; per ' + CESTINO_GIORNI + ' giorni si rimettono com\'erano con ♻️ Recupera; ' +
+        'poi si cancellano per sempre con i loro prezzi, la memoria, il preferito e le foto).<br>' +
       '<strong>Si archiviano: ' + arch.length + '</strong> (usati: spariscono dalla lista, restano nello storico e dove sono usati; in Preventivi il legame avvisa «articolo archiviato»).</p>' +
-      (canc.length ? '<h3>🗑️ Si cancellano (' + canc.length + ')</h3><div class="tabella-wrap"><table class="tab a-schede">' + testa + '<tbody>' + canc.map(riga).join('') + '</tbody></table></div>' : '') +
+      (cest.length ? '<h3>🗑️ Nel Cestino (' + cest.length + ')</h3><div class="tabella-wrap"><table class="tab a-schede">' + testa + '<tbody>' + cest.map(riga).join('') + '</tbody></table></div>' : '') +
       (arch.length ? '<h3>🗄️ Si archiviano (' + arch.length + ')</h3><div class="tabella-wrap"><table class="tab a-schede">' + testa + '<tbody>' + arch.map(riga).join('') + '</tbody></table></div>' : '') +
-      '<p class="aiuto">Il database ricontrolla tutto quando premi il tasto: se nel frattempo un articolo viene usato, si archivia invece di cancellarsi.</p>' +
+      '<p class="aiuto">Il database ricontrolla tutto quando premi il tasto: se nel frattempo un articolo viene usato, si archivia invece di andare nel cestino.</p>' +
       '<label for="el-password">Riscrivi la tua password per confermare</label>' +
       '<input id="el-password" type="password" autocomplete="current-password" spellcheck="false">' +
       '<div id="el-err"></div>',
     pulsanti: [
       { testo: 'Annulla', sinistra: true, azione: function (f) { svuota(); f.chiudi() } },
-      { testo: '🗑️ Conferma: cancella ' + canc.length + ', archivia ' + arch.length, classe: 'btn-pericolo', azione: function (f) { esegui(f) } }
+      { testo: '🗑️ Conferma: nel cestino ' + cest.length + ', archivia ' + arch.length, classe: 'btn-pericolo', azione: function (f) { esegui(f) } }
     ],
     allaChiusura: function () { svuota() }
   })
@@ -113,7 +145,7 @@ async function finestraElimina() {
   async function esegui(f) {
     var campo = el('el-password'), pw = campo ? campo.value : ''
     svuota()
-    if (mancanti.length) return html('el-err', banner('err', 'Alcuni articoli non ci sono più: chiudi e ricarica la pagina.'))
+    if (mancanti.length || gia.length) return html('el-err', banner('err', 'Alcuni articoli non ci sono più o sono già nel Cestino: chiudi e ricarica la pagina.'))
     if (!pw) return html('el-err', banner('err', 'Scrivi la tua password.'))
     var email = RF.utente && RF.utente.email
     if (!email) return html('el-err', banner('err', 'Utente non riconosciuto: esci e rientra.'))
@@ -129,15 +161,16 @@ async function finestraElimina() {
       if (e.error) { bott.forEach(function (b) { b.disabled = false }); return html('el-err', banner('err', esc('Non riuscito, non ho cambiato niente: ' + spiegaErrore(e.error)))) }
       var fatti = e.data || []
       // controllo: il database deve dire cosa ha fatto per ogni articolo
-      if (fatti.length !== ids.length) { bott.forEach(function (b) { b.disabled = false }); return html('el-err', banner('err', 'Il database ha risposto per ' + fatti.length + ' articoli su ' + ids.length + ': controlla il registro.')) }
+      if (fatti.length !== ids.length) { bott.forEach(function (b) { b.disabled = false }); return html('el-err', banner('err', 'Il database ha risposto per ' + fatti.length + ' articoli su ' + ids.length + ': controlla il registro nel Cestino.')) }
       f.chiudi()
       ELIMINA.scelti = {}
       await caricaArticoli(true)
-      var nc = fatti.filter(function (x) { return x.azione === 'cancellato' }).length, na = fatti.length - nc
+      var nc = fatti.filter(function (x) { return x.azione === 'nel_cestino' }).length, na = fatti.length - nc
       apriFinestra({
         titolo: '✅ Fatto',
-        html: '<p><strong>Cancellati: ' + nc + ' · Archiviati: ' + na + '</strong>. Tutto è scritto nel registro (⚙️ Impostazioni → Registro delle eliminazioni).</p>' +
-          '<ul>' + fatti.map(function (x) { return '<li><span class="mono">' + esc(x.codice) + '</span>: ' + (x.azione === 'cancellato' ? '🗑️ cancellato' : '🗄️ archiviato') + '</li>' }).join('') + '</ul>'
+        html: '<p><strong>Nel Cestino: ' + nc + ' · Archiviati: ' + na + '</strong>.' +
+          (nc ? ' Per ' + CESTINO_GIORNI + ' giorni si rimettono com\'erano: Cerca → 🗑️ Cestino → ♻️ Recupera.' : '') + ' Tutto è scritto nel registro (nel Cestino).</p>' +
+          '<ul>' + fatti.map(function (x) { var a = articoloDaId(x.id); return '<li><span class="mono">' + esc(x.codice) + '</span>' + (a ? ' · ' + esc(a.descrizione) : '') + ': ' + (x.azione === 'nel_cestino' ? '🗑️ nel cestino' : '🗄️ archiviato') + '</li>' }).join('') + '</ul>'
       })
       if (RF.vista === 'cerca' && typeof elencoCerca === 'function') { elencoCerca(); aggiornaTastoElimina() }
     } catch (err) {
@@ -147,11 +180,110 @@ async function finestraElimina() {
   }
 }
 
-// Registro delle eliminazioni (⚙️ Impostazioni, solo titolare). Zero righe è possibile (nessuna eliminazione ancora).
+// ── 🗑️ Cestino: elenco, ♻️ Recupera, registro ─────────────────────────────────
+async function finestraCestino() {
+  if (!puoEliminare()) return
+  if (!(await sessioneValida())) return
+  await svuotaScaduti(true)
+  var c = RF.cestino || { attivo: false, righe: [] }
+  var f = apriFinestra({ titolo: '🗑️ Cestino', larga: true, html: '<div id="ce-corpo">' + htmlCestino(c) + '</div><h3>📜 Registro delle eliminazioni</h3><div id="ce-registro" class="caricamento">⏳</div>',
+    pulsanti: [{ testo: 'Chiudi', azione: function (x) { x.chiudi() } }] })
+  collegaCestino()
+  htmlRegistroEliminazioni().then(function (h) { var b = el('ce-registro'); if (b) { b.classList.remove('caricamento'); b.innerHTML = h } },
+    function (e) { var b = el('ce-registro'); if (b) { b.classList.remove('caricamento'); b.innerHTML = banner('err', esc('Registro non letto: ' + spiegaErrore(e))) } })
+  return f
+}
+function htmlCestino(c) {
+  if (!c.attivo) return '<p class="aiuto">🗑️ Il Cestino non è ancora attivo nel database (manca RF_34).</p>'
+  if (c.errore) return banner('err', esc('Cestino non letto: ' + spiegaErrore(c.errore)))
+  if (!c.righe.length) return '<p class="aiuto">Il Cestino è vuoto. Un articolo eliminato (mai usato) resta qui ' + CESTINO_GIORNI + ' giorni: si rimette com\'era con ♻️ Recupera.</p>'
+  return '<p class="aiuto">Articoli eliminati, mai usati. Con ♻️ Recupera tornano com\'erano (prezzi, memoria, preferito, foto). ' +
+    'Dopo ' + CESTINO_GIORNI + ' giorni si cancellano per sempre, da soli.</p>' +
+    '<div class="tabella-wrap"><table class="tab a-schede"><thead><tr><th>Articolo</th><th>Fornitore · prezzo</th><th>Nel cestino dal</th><th>Si cancella il</th><th></th></tr></thead><tbody>' +
+    c.righe.map(function (x) {
+      var a = articoloDaId(x.articolo_id) || {}
+      return '<tr><td data-et="Articolo"><span class="mono">' + esc(a.codice || '?') + '</span><br><span class="piccolo">' + esc(a.descrizione || '') + '</span></td>' +
+        '<td data-et="Fornitore · prezzo">' + fornitorePrezzo(a) + '</td>' +
+        '<td data-et="Nel cestino dal" class="nowrap">' + esc(dataBreve(x.quando)) + ' · ' + esc(x.chi_iniziali) + '</td>' +
+        '<td data-et="Si cancella il" class="nowrap">' + esc(dataBreve(x.scade_il)) + '</td>' +
+        '<td><button type="button" class="btn" data-recupera="' + esc(x.articolo_id) + '">♻️ Recupera</button></td></tr>'
+    }).join('') + '</tbody></table></div><div id="ce-err"></div>'
+}
+function collegaCestino() {
+  document.querySelectorAll('[data-recupera]').forEach(function (b) {
+    b.addEventListener('click', function () { recupera(b.dataset.recupera, b) })
+  })
+}
+async function recupera(id, bottone) {
+  var a = articoloDaId(id) || {}
+  if (bottone) bottone.disabled = true
+  try {
+    if (!(await sessioneValida())) return
+    var r = await sb.rpc('rf_cestino_recupera', { p_ids: [id] })
+    if (r.error) { if (bottone) bottone.disabled = false; return html('ce-err', banner('err', esc('Non recuperato, non ho cambiato niente: ' + spiegaErrore(r.error)))) }
+    if (!r.data || r.data.length !== 1 || r.data[0].azione !== 'recuperato') { if (bottone) bottone.disabled = false; return html('ce-err', banner('err', 'Il database non ha detto «recuperato»: controlla il registro.')) }
+    await caricaArticoli(true)
+    toast('♻️ Recuperato: ' + (a.codice || '') + (a.descrizione ? ' · ' + a.descrizione : ''))
+    var corpo = el('ce-corpo'); if (corpo) { corpo.innerHTML = htmlCestino(RF.cestino); collegaCestino() }
+    var reg = el('ce-registro'); if (reg) htmlRegistroEliminazioni().then(function (h) { var b = el('ce-registro'); if (b) b.innerHTML = h }, function () {})
+    if (RF.vista === 'cerca' && typeof elencoCerca === 'function') { elencoCerca(); aggiornaTastoElimina() }
+    if (RF.vista === 'articolo' && typeof disegnaArticolo === 'function') disegnaArticolo(id)
+  } catch (e) {
+    if (bottone) bottone.disabled = false
+    html('ce-err', banner('err', esc('Non recuperato: ' + spiegaErrore(e))))
+  }
+}
+
+// Dopo 30 giorni: si cancellano per sempre (all'apertura di Materiali e del Cestino). Prima i file delle foto (solo quelli che il database
+// dice: non condivisi con un articolo vivo), poi le righe (il database si ferma se un file è ancora nel bucket: niente file orfani).
+// mostra = true: dentro il Cestino (gli errori si vedono lì); false: all'apertura (avviso solo se succede qualcosa).
+function svuotaScaduti(mostra) {
+  if (!puoEliminare()) return Promise.resolve(null)
+  if (ELIMINA.svuotaInCorso) return ELIMINA.svuotaInCorso
+  ELIMINA.svuotaInCorso = (async function () {
+    try {
+      var s = await conRiprova(function () { return sb.rpc('rf_cestino_scaduti') })
+      if (s.error) { if (funzioneMancante(s.error)) return null; throw s.error }
+      var scaduti = s.data || []
+      if (!scaduti.length) return null
+      var file = []
+      scaduti.forEach(function (x) { (x.file || []).forEach(function (p) { if (file.indexOf(p) < 0) file.push(p) }) })
+      for (var k = 0; k < file.length; k += 100) {
+        var parte = file.slice(k, k + 100)
+        var t = await sb.storage.from(BUCKET_FOTO).remove(parte)
+        if (t.error) throw new Error('foto non tolte dal bucket: ' + spiegaErrore(t.error))
+        var tolti = (t.data || []).map(function (o) { return o.name })
+        var resta = parte.filter(function (p) { return tolti.indexOf(p) < 0 })
+        if (resta.length) throw new Error(resta.length + ' foto non tolte dal bucket (permessi?): riprovo alla prossima apertura')
+      }
+      var v = await sb.rpc('rf_cestino_svuota', { p_ids: scaduti.map(function (x) { return x.id }) })
+      if (v.error) throw v.error
+      var fatti = v.data || []
+      if (fatti.length !== scaduti.length) throw new Error('il database ha risposto per ' + fatti.length + ' articoli su ' + scaduti.length)
+      await caricaArticoli(true)
+      var nc = fatti.filter(function (x) { return x.azione === 'cancellato' }).length, nt = fatti.length - nc
+      avvisa(nt ? 'warn' : 'info', '🗑️ Cestino: ' + nc + (nc === 1 ? ' articolo cancellato' : ' articoli cancellati') + ' per sempre (più di ' + CESTINO_GIORNI + ' giorni nel cestino)' +
+        (nt ? '; ' + nt + ' NON cancellati perché nel frattempo cambiati o usati: restano archiviati (vedi il registro nel Cestino)' : '') + '.')
+      if (RF.vista === 'cerca' && typeof elencoCerca === 'function') { elencoCerca(); aggiornaTastoElimina() }
+      return fatti
+    } catch (e) {
+      var msg = 'Cestino: gli articoli scaduti non sono stati cancellati (' + spiegaErrore(e) + '). Riprovo alla prossima apertura.'
+      if (mostra) html('ce-err', banner('err', esc(msg)))
+      avvisa('warn', esc(msg))
+      return null
+    } finally {
+      ELIMINA.svuotaInCorso = null
+    }
+  })()
+  return ELIMINA.svuotaInCorso
+}
+
+// Registro delle eliminazioni (nel 🗑️ Cestino; titolare e responsabile). Zero righe è possibile (nessuna eliminazione ancora).
+var TESTO_AZIONE = { archiviato: '🗄️ archiviato', nel_cestino: '🗑️ nel cestino', recuperato: '♻️ recuperato', cancellato: '❌ cancellato per sempre', tenuto_archiviato: '🗄️ tenuto archiviato' }
 async function htmlRegistroEliminazioni() {
-  var r = await conRiprova(function () { return sb.from('rf_registro_eliminazioni').select('id,azione,codice,descrizione,riepilogo,chi_iniziali,quando').order('quando', { ascending: false }).limit(300) })
+  var r = await conRiprova(function () { return sb.from('rf_registro_eliminazioni').select('id,azione,codice,descrizione,riepilogo,chi_iniziali,quando,nota').order('quando', { ascending: false }).limit(300) })
   if (r.error) {
-    if (/PGRST205|42P01|Could not find the table/i.test(String(r.error.code + ' ' + r.error.message))) return '<p class="aiuto">Non ancora attivo nel database (manca RF_34).</p>'
+    if (tabellaMancante(r.error)) return '<p class="aiuto">Non ancora attivo nel database (manca RF_34).</p>'
     return banner('err', esc('Registro non letto: ' + spiegaErrore(r.error)))
   }
   var righe = r.data || []
@@ -159,10 +291,10 @@ async function htmlRegistroEliminazioni() {
   return '<div class="tabella-wrap"><table class="tab a-schede"><thead><tr><th>Quando</th><th>Chi</th><th>Cosa</th><th>Articolo</th><th>Riepilogo</th></tr></thead><tbody>' +
     righe.map(function (x) {
       var rp = x.riepilogo || {}
-      return '<tr><td data-et="Quando" class="nowrap">' + esc(RFC.timbro('', x.quando).replace(/^\?\? · /, '')) + '</td><td data-et="Chi">' + esc(x.chi_iniziali) + '</td>' +
-        '<td data-et="Cosa">' + (x.azione === 'cancellato' ? '🗑️ cancellato' : '🗄️ archiviato') + '</td>' +
+      return '<tr><td data-et="Quando" class="nowrap">' + esc(dataBreve(x.quando)) + '</td><td data-et="Chi">' + esc(x.chi_iniziali) + '</td>' +
+        '<td data-et="Cosa">' + esc(TESTO_AZIONE[x.azione] || x.azione) + '</td>' +
         '<td data-et="Articolo"><span class="mono">' + esc(x.codice) + '</span><br><span class="piccolo">' + esc(x.descrizione || '') + '</span></td>' +
-        '<td data-et="Riepilogo" class="piccolo">' + esc(testoUso(rp.voci)) + ' · ' + (rp.prezzi || 0) + ' prezzi' +
-          (rp.fornitori && rp.fornitori.length ? ' · ' + esc(rp.fornitori.join(', ')) : '') + '</td></tr>'
+        '<td data-et="Riepilogo" class="piccolo">' + (rp.voci ? esc(testoUso(rp.voci)) + ' · ' : '') + (rp.prezzi != null ? rp.prezzi + (rp.prezzi === 1 ? ' prezzo' : ' prezzi') : '') +
+          (rp.fornitori && rp.fornitori.length ? ' · ' + esc(rp.fornitori.join(', ')) : '') + (x.nota ? '<br>' + esc(x.nota) : '') + '</td></tr>'
     }).join('') + '</tbody></table></div>'
 }

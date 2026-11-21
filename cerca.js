@@ -19,7 +19,8 @@ async function disegnaCerca() {
         '<button type="button" class="btn" id="c-esporta">⬇️ Esporta listino</button>' +
         '<button type="button" class="btn btn-primario" id="c-nuovo">＋ Nuovo articolo</button>' +
       '</div></div>' +
-    (RF.titolare ? '<div class="gruppo-btn" id="c-elimina-box" style="margin-bottom:8px"></div>' : '') +   // v8.1: «🗑️ Elimina i selezionati», solo titolare
+    (puoEliminare() ? '<div class="gruppo-btn" id="c-elimina-box" style="margin-bottom:8px"></div>' : '') +   // v8.1: «🗑️ Elimina i selezionati» e 🗑️ Cestino (titolare e responsabile)
+    (RF.cestino && RF.cestino.errore ? banner('warn', esc('Cestino non letto: ' + spiegaErrore(RF.cestino.errore) + '. Gli articoli nel cestino possono comparire fra gli archiviati.')) : '') +
     '<div class="barra-ricerca">' +
       '<div class="campo"><span class="lente" aria-hidden="true">🔍</span>' +
         '<input id="c-testo" type="search" placeholder="Cerca: es. abete 19, velux sk06…" autocomplete="off" aria-label="Cerca articolo" /></div>' +
@@ -95,7 +96,7 @@ function conteggiFiltri() {
   return {
     attivi: attivi.length,
     daVerificare: attivi.filter(eDaVerificare).length,
-    archiviati: RF.articoli.length - attivi.length,
+    archiviati: RF.articoli.filter(function (a) { return a.archiviato && !a.nel_cestino }).length,   // v8.1: quelli nel Cestino stanno nel Cestino
     senzaUsato: attivi.filter(function (a) { return a.n_righe_prezzo && !a.usato.riga }).length,
     soloCatalogo: attivi.filter(function (a) { return a.n_righe_prezzo && !a.usato.riga && a.n_confronto }).length
   }
@@ -103,6 +104,7 @@ function conteggiFiltri() {
 
 function filtraArticoli() {
   return RF.articoli.filter(function (a) {
+    if (a.nel_cestino) return false   // v8.1: nel 🗑️ Cestino (si vede solo lì)
     if (a.archiviato && !CERCA.archiviati) return false
     if (CERCA.categoria && String(a.categoria_id) !== String(CERCA.categoria)) return false
     if (CERCA.soloVerificare && !a.da_verificare && !Number(a.n_da_verificare)) return false
@@ -230,6 +232,9 @@ async function disegnaArticolo(id) {
     '<div class="gruppo-btn non-stampare" style="margin-bottom:12px"><button type="button" class="btn" id="a-indietro">← Cerca</button></div>' +
     '<div class="scheda">' +
       '<div class="intestazione"><h1><span class="mono">' + esc(art.codice) + '</span><br>' + esc(art.descrizione) + '</h1></div>' +
+      (a.nel_cestino ? banner('warn', '🗑️ <strong>Nel Cestino</strong> dal ' + esc(dataBreve(a.nel_cestino.quando)) + ' (' + esc(a.nel_cestino.chi_iniziali) + '): non compare in Cerca, in Preventivi e nell\'import. ' +
+        'Si rimette com\'era fino al ' + esc(dataBreve(a.nel_cestino.scade_il)) + ', poi si cancella per sempre.' +
+        '<br><button type="button" class="btn" id="a-recupera" style="margin-top:6px">♻️ Recupera</button>') : '') +
       bannerCatalogo() +
       bannerArticoloTassa(art) +
       (prezziPersi ? '' : rigaPrezzoUsato(usato, art, storico, tutti.length, conf)) +
@@ -288,7 +293,7 @@ async function disegnaArticolo(id) {
         '<button type="button" class="btn" id="a-grafico">📊 Grafico dei prezzi</button>' +
         '<button type="button" class="btn" id="a-preferito">⭐ Cambia preferito</button>' +
         '<button type="button" class="btn" id="a-manuale">✍️ Prezzo a mano</button>' +
-        (RF.titolare ? '<button type="button" class="btn btn-pericolo" id="a-archivia">' + (art.archiviato ? '↩️ Ripristina' : '📦 Archivia') + '</button>' : '') +
+        (RF.titolare && !a.nel_cestino ? '<button type="button" class="btn btn-pericolo" id="a-archivia">' + (art.archiviato ? '↩️ Ripristina' : '📦 Archivia') + '</button>' : '') +   // v8.1: nel Cestino solo ♻️ Recupera
       '</div><div class="spazio"></div>' +
       '<button type="button" class="btn btn-primario" id="a-modifica">✏️ Modifica</button>' +
     '</div>'
@@ -316,6 +321,7 @@ async function disegnaArticolo(id) {
   el('a-modifica').addEventListener('click', function () {
     finestraArticolo(art, function () { disegnaArticolo(art.id) }, prezzi.length > 0)
   })
+  if (el('a-recupera')) el('a-recupera').addEventListener('click', function () { recupera(art.id, el('a-recupera')) })
   if (el('a-archivia')) el('a-archivia').addEventListener('click', async function () {
     var ok = await conferma(art.archiviato ? 'Ripristina articolo' : 'Archivia articolo',
       art.archiviato ? 'L\'articolo torna visibile nelle ricerche.'
@@ -773,6 +779,8 @@ function finestraArticolo(art, dopo, bloccaUnita, prefill) {
     var c = fin.q('#f-codice').value.trim()
     var e = RFC.perchéCodiceNonValido(c)
     if (!e && articoloDaCodice(c)) e = 'Questo codice esiste già.'
+    // v8.1: anche un articolo nel 🗑️ Cestino tiene il suo codice (articoloDaCodice non lo dà più)
+    if (!e && RF.articoli.some(function (x) { return x.nel_cestino && x.codice.toLowerCase() === c.toLowerCase() })) e = 'Questo codice è di un articolo nel 🗑️ Cestino: rimettilo con Cerca → 🗑️ Cestino → ♻️ Recupera.'
     html(fin.q('#f-codice-err'), c ? esc(e) : '')
     return !e
   }

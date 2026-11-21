@@ -164,6 +164,8 @@ async function entra() {
     avvisa('err', esc('Non riesco a caricare i dati: ' + spiegaErrore(e)))
   }
   vaiDaIndirizzo()
+  // v8.1: articoli nel Cestino da più di 30 giorni → si cancellano per sempre (in sottofondo; avviso solo se succede qualcosa)
+  if (typeof svuotaScaduti === 'function' && RF.caricato.articoli) svuotaScaduti(false)
 }
 
 // ─── Caricamento dei dati ────────────────────────────────────────────────────
@@ -259,9 +261,13 @@ async function caricaArticoli(forza) {
     leggiAPagine(function () { return sb.from('rf_foto_articolo').select('articolo_id,percorso').eq('archiviata', false).order('principale', { ascending: false }).order('creato_il').order('id') }),
     leggiAPagine(function () { return sb.from('rf_preferiti').select('articolo_id,fornitore_id').order('articolo_id') }),
     conRiprova(function () { return sb.from('rf_prezzi').select('id', { count: 'exact', head: true }).eq('stato', 'attivo') }),
-    leggiCatalogoConfronto()
+    leggiCatalogoConfronto(),
+    typeof leggiCestino === 'function' ? leggiCestino() : Promise.resolve({ attivo: false, righe: [], errore: null })   // v8.1: 🗑️ Cestino (RF_34)
   ])
   RF.catalogo = letture[5]
+  RF.cestino = letture[6]
+  var nelCestino = {}
+  ;(RF.cestino.righe || []).forEach(function (x) { nelCestino[x.articolo_id] = x })
   var tutti = letture[0], perArticolo = {}, foto = {}, preferiti = {}
   // Con le RLS un accesso negato dà zero righe senza errore: zero articoli non può essere vero.
   if (!tutti.length) throw new Error('nessun articolo letto dal database. Non può essere zero: esci e rientra; se continua, avvisa il titolare.')
@@ -293,6 +299,7 @@ async function caricaArticoli(forza) {
     a.n_righe_prezzo = righe.length
     a.righe_prezzo = righe
     a.usato = prezzoUsato(righe)
+    a.nel_cestino = nelCestino[a.id] || null   // v8.1: nel 🗑️ Cestino (archiviato, si recupera per 30 giorni): fuori da Cerca e dall'import
     a._cerca = RFC.perRicerca([a.codice, a.descrizione, a.categoria, a.preferito_nome, a.usato.riga && a.usato.riga.fornitore_nome, a.note].join(' '))
   })
   RF.articoli = tutti
@@ -377,7 +384,7 @@ function articoloDaId(id) {
 }
 function articoloDaCodice(c) {
   var t = String(c || '').toLowerCase()
-  for (var i = 0; i < RF.articoli.length; i++) if (RF.articoli[i].codice.toLowerCase() === t) return RF.articoli[i]
+  for (var i = 0; i < RF.articoli.length; i++) if (RF.articoli[i].codice.toLowerCase() === t && !RF.articoli[i].nel_cestino) return RF.articoli[i]   // v8.1: mai un articolo nel Cestino
   return null
 }
 function categoriaDaId(id) {

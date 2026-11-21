@@ -682,7 +682,7 @@ async function preparaAbbinamento() {
              : Promise.resolve({ data: [] })
   ])
   q.forEach(function (x) { if (x.error) throw x.error })
-  IMP.memoria = q[0].data || []
+  IMP.memoria = (q[0].data || []).filter(function (m) { var a = articoloDaId(m.articolo_id); return !(a && a.nel_cestino) })   // v8.1: mai un articolo nel 🗑️ Cestino
   IMP.prezziAttivi = {}
   ;(q[1].data || []).forEach(function (p) { (IMP.prezziAttivi[p.articolo_id] = IMP.prezziAttivi[p.articolo_id] || []).push(p) })
   IMP.precedente = (q[2].data || [])[0] || null
