@@ -300,6 +300,8 @@ var RFC = (function () {
       if (listino == null) {                            // nessun prezzo: la riga non entra
         // v8.0: una tassa senza importo letto non sparisce in silenzio: avviso sulla riga sopra (che allora non si conferma «in blocco»)
         if (nuove && eTassa && out.length) out[out.length - 1].avvisi.push('Sotto questa riga c\'è una tassa («' + desc + '») senza importo letto: controlla il documento')
+        // v8.0 (Umberto 21.11): se la riga sopra è anch'essa una tassa, sono due tasse di fila → anche quella resta gialla (e l'avviso non si perde)
+        if (nuove && eTassa && out.length && out[out.length - 1].tassa) out[out.length - 1].tassaSotto = true
         saltata = true
         return
       }
@@ -384,15 +386,18 @@ var RFC = (function () {
       r.tassaValutata = true
       // la riga SUBITO prima nel documento (anche se era una tassa già sommata: allora non si sa, resta gialla)
       var prima = i > 0 ? righe[i - 1] : null
+      var dopo = i + 1 < righe.length ? righe[i + 1] : null   // la riga subito DOPO nel documento (senza righe saltate in mezzo)
       var sopra = prima && !prima.tassa ? prima : null
       var importo = numero(r.tassa.importo)
       var perche = null
       // Umberto 20.11 notte: regola per TUTTI i fornitori; giallo SOLO se non è chiaro: (a) sopra non c'è un articolo (prima riga,
-      // riga senza prezzo, subtotale, sconto, testo); (b) due tasse di fila; (c) unità diversa. La quantità non conta (sue parole).
+      // riga senza prezzo, subtotale, sconto, testo); (b) due tasse di fila (Umberto 21.11: gialle tutte e due); (c) unità diversa. La quantità non conta.
       if (!rigaPrima) perche = (opz && opz.motivoNo) || 'per questo fornitore il titolare ha spento la regola «la tassa va all\'articolo sopra»'
       else if (!prima) perche = 'è la prima riga: sopra non c\'è un articolo'
-      else if (prima.tassa) perche = 'due tasse di fila: sopra c\'è un\'altra tassa, non un articolo'
       else if (r.dopoRigaSaltata) perche = 'subito sopra, nel documento, c\'è una riga senza prezzo (testo, subtotale…): non un articolo'
+      else if (prima.tassa) perche = 'due tasse di fila: sopra c\'è un\'altra tassa, non un articolo'
+      // Umberto 21.11: due tasse di fila sotto lo stesso articolo → gialle TUTTE E DUE (anche la prima, che è subito sotto l'articolo)
+      else if (r.tassaSotto || (dopo && dopo.tassa && !dopo.dopoRigaSaltata)) perche = 'due tasse di fila: sotto questa c\'è un\'altra tassa (gialle tutte e due)'
       else if (NON_ARTICOLO.test(prima.descrizione || '')) perche = 'subito sopra c\'è «' + prima.descrizione + '» (subtotale, sconto, totale…): non un articolo'
       else if (importo == null || !(importo > 0)) perche = 'l\'importo della tassa non si legge'
       else if (r.unita && sopra.unita && !stessaUnita(r.unita, sopra.unita, unita)) perche = 'unità diverse (tassa per ' + r.unita + ', articolo per ' + sopra.unita + ')'
