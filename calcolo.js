@@ -252,19 +252,49 @@ var RFC = (function () {
   // ── Righe dell'AI → righe del programma (regole fisse) ─────────────────────
   // v8.0 (Umberto 20.11.2026): anche RPLP / TTPCP / LSVA (traffico pesante), VRG (riciclaggio), CONAI, eco-contributo.
   // NON sono tasse: «tassa d'uso» delle palette (deposito), «smaltimento …» venduto come servizio (prezzo proprio).
-  var RE_TASSA = /(tassa|tasse|contributo|tax|taxe|abgabe|geb(ü|ue)hr).{0,20}(co2|ambient|smaltim|raee|vrg|recycl|riciclag|rplp|ttpcp|lsva)|(co2|ambient).{0,10}(tassa|contributo)|eco-?contribut/i
-  // Le SIGLE da sole (RPLP, TTPCP, LSVA, VRG, CONAI), senza la parola tassa / contributo / tax (correzione del Fable, 23.11.2026).
-  // REGOLA: la riga è una tassa SOLO se la descrizione COMINCIA con la sigla, anche dopo «Supplemento / Suppl. / Zuschlag / Supplément /
-  // Sovrapprezzo» (es. «VRG», «RPLP 0.15», «LSVA / TTPCP», «Supplemento TTPCP»). La sigla in mezzo o in fondo (es. «Frigorifero inkl. VRG»)
-  // NON fa tassa: la riga resta un articolo, con un avviso giallo «controlla» (mai indovinare: nel dubbio, gialla).
-  var RE_SIGLA_INIZIO = /^[\s(\[«"'\-–•*]*((supplemento|suppl\.?|zuschlag|suppl[ée]ment|sovrapprezzo)\s+)?(rplp|ttpcp|lsva|vrg|conai)\b/i
+  // TASSA SICURA (correzioni del Fable e del controllo separato, 23.11.2026 — «mai indovinare»): la riga si somma da sola SOLO se la
+  // descrizione è SOLO una tassa: COMINCIA con una parola di tassa o con la sigla (anche dopo «Supplemento / Suppl. / Zuschlag / Supplément /
+  // Sovrapprezzo / Vorgezogene») e DOPO ci sono solo: altre parole di tassa, il tema (CO2, ambiente, smaltimento, riciclaggio…), numeri,
+  // unità, percentuali e parole di legame (di, per, e, und…). Esempi sicuri: «Tassa CO2 / Ambiente» (Edilgroup), «VRG», «RPLP 0.15»,
+  // «Supplemento TTPCP», «Zuschlag LSVA», «Contributo ambientale CO2», «Ecocontributo RAEE».
+  // NON sicura (riga che resta ARTICOLO, NON sommata, con avviso giallo «controlla»): parola o sigla in mezzo («Frigorifero inkl. VRG»,
+  // «Lastra, tassa CO2 compresa»), sigla seguita da altre parole («VRG-Rohr DN100», «CONAI Kit raccolta»), tassa:true dell'AI su un testo
+  // che non è una tassa («Viti 4x40»). Le righe senza nessun segno di tassa restano come prima (niente avviso).
+  // NON sono tasse (niente avviso): «tassa d'uso» delle palette (deposito), «smaltimento …» venduto come servizio (prezzo proprio).
+  var RE_TASSA = /(tassa|tasse|contributo|tax|taxe|abgabe|geb(ü|ue)hr).{0,20}(co2|ambient|smaltim|raee|vrg|recycl|riciclag|rplp|ttpcp|lsva)|(co2|ambient).{0,10}(tassa|contributo)|eco-?contribut/i   // segno di tassa (anche in mezzo)
   var RE_SIGLA = /\b(rplp|ttpcp|lsva|vrg|conai)\b/i
-  function eTassaTesto(desc) { return RE_TASSA.test(desc) || RE_SIGLA_INIZIO.test(desc) }
+  var T_PREFISSO = /^(supplemento|suppl|zuschlag|suppl[ée]ment|sovrapprezzo|vorgezogene)$/
+  var T_TASSA = /^(tassa|tasse|tax|taxe|taxes|contribut[oi]|ecocontribut[oi]|\S*geb(ü|ue)hr(en)?|\S*abgabe(n)?|rplp|ttpcp|lsva|vrg|conai|raee)$/
+  var T_TEMA = /^(co2|ambiente|ambientale|ambientali|umwelt|environnement|environnementale?|smaltimento|entsorgung|riciclaggio|recycling|recyclage|traffico|pesante|anticipat[ao])$/
+  var T_LEGAME = /^(di|del|della|dello|dei|delle|d|per|e|ed|und|et|de|du|des|la|le|il|lo|l|al|alla|sul|sulla|su|auf|für|pour|sur|of|a|à)$/
+  var T_UNITA = /^(pz|pce|pc|st|stk|stück|kg|t|to|m|ml|m2|m²|m3|m³|l|lt|cad|pezzo|pezzi|unità|chf|eur|fr|%)$/
+  var T_NUMERO = /^[-+−]?\d[\d'’.,]*%?$/
+  function parole(desc) {
+    return String(desc || '').toLowerCase().replace(/eco-contribut/g, 'ecocontribut')
+      .split(/[\s\/(),;:«»"+=*•–\-\[\]]+|['’]/).map(function (t) { return t.replace(/^\.+|\.+$/g, '') }).filter(Boolean)
+  }
+  function tassaSicura(desc) {
+    var t = parole(desc), i = 0
+    while (i < t.length && T_PREFISSO.test(t[i])) i++
+    if (i >= t.length || !T_TASSA.test(t[i])) return false
+    for (i++; i < t.length; i++) if (!(T_TASSA.test(t[i]) || T_TEMA.test(t[i]) || T_NUMERO.test(t[i]) || T_UNITA.test(t[i]) || T_LEGAME.test(t[i]))) return false
+    // e deve dire QUALE tassa (tema o sigla): «Contributo 5.00» o «Tassa» da soli NON sono tasse sicure (come prima: righe normali)
+    return RE_TASSA.test(desc) || RE_SIGLA.test(desc)
+  }
+  // segno di tassa che NON è sicura → avviso giallo sulla riga (che resta articolo). null = nessun segno.
+  function segnoTassaDubbia(desc, aiTassa) {
+    if (tassaSicura(desc)) return null
+    var m = RE_SIGLA.exec(desc) || RE_TASSA.exec(desc)
+    if (m) return '«' + m[0] + '»'
+    return aiTassa ? 'per l\'AI è una tassa' : null
+  }
+  function eTassaTesto(desc) { return tassaSicura(desc) }
   // v8.0: righe che NON sono un articolo (anche se hanno una cifra): una tassa sotto di loro resta gialla
   var NON_ARTICOLO = /^\s*(sub\s*-?\s*totale|totale|subtotal|total|zwischensumme|summe|sconto|ribasso|abzug|rabatt|skonto|iva\b|mwst|tva\b|arrotondamento)/i
+  // (tassa:true dell'AI da solo NON basta più: conta il testo)
   function eTassa(r) {
     var desc = String((r && r.descrizione) || '').replace(/\s+/g, ' ').trim()
-    return (r && r.tassa === true) || eTassaTesto(desc)
+    return eTassaTesto(desc)
   }
 
   // righeAI: come le restituisce il Worker. Ritorna righe con:
@@ -279,7 +309,7 @@ var RFC = (function () {
     var saltata = false   // v8.0: la riga del documento subito prima non è entrata (testo, subtotale senza prezzo…)
     ;(righeAI || []).forEach(function (r) {
       var desc = String(r.descrizione || '').replace(/\s+/g, ' ').trim()
-      var eTassa = r.tassa === true || eTassaTesto(desc)
+      var eTassa = eTassaTesto(desc)   // controllo separato 23.11: r.tassa === true dell'AI da solo non basta (avviso sotto)
       if (eTassa && !nuove && out.length) {
         // La tassa CO2 / Ambiente si somma come extra alla riga sopra.
         var sopra = out[out.length - 1]
@@ -297,9 +327,10 @@ var RFC = (function () {
       var campi = modificheInCampi(r.modifiche)
       var scontoNoto = true
       var avvisi = []
-      // Fable 23.11: sigla in mezzo alla descrizione (es. «inkl. VRG»): NON è una tassa, ma si guarda (nel dubbio, gialla)
-      var sigla = !eTassa && RE_SIGLA.exec(desc)
-      if (sigla) avvisi.push('Nella descrizione c\'è «' + sigla[0] + '», ma la riga non comincia con la sigla: trattata come articolo, NON come tassa. Controlla il documento')
+      // Fable + controllo separato 23.11: segno di tassa NON sicuro (sigla o parola in mezzo, sigla seguita da altre parole, tassa:true dell'AI
+      // su un testo che non è una tassa): NON si somma, la riga resta un articolo con l'avviso giallo (nel dubbio, gialla)
+      var dubbia = !eTassa && segnoTassaDubbia(desc, r.tassa === true)
+      if (dubbia) avvisi.push('Possibile tassa (' + dubbia + '), ma la riga non è solo una tassa: trattata come articolo, NON come tassa e NON sommata. Controlla il documento')
       if (listino == null && dich != null) {
         // Solo il netto: listino = netto, sconto 0, «sconto non noto».
         listino = dich
