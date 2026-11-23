@@ -780,7 +780,7 @@ function finestraArticolo(art, dopo, bloccaUnita, prefill) {
     var e = RFC.perchéCodiceNonValido(c)
     if (!e && articoloDaCodice(c)) e = 'Questo codice esiste già.'
     // v8.1: anche un articolo nel 🗑️ Cestino tiene il suo codice (articoloDaCodice non lo dà più)
-    if (!e && RF.articoli.some(function (x) { return x.nel_cestino && x.codice.toLowerCase() === c.toLowerCase() })) e = 'Questo codice è di un articolo nel 🗑️ Cestino: rimettilo con Cerca → 🗑️ Cestino → ♻️ Recupera.'
+    if (!e && codiceNelCestino(c)) e = 'Questo codice è di un articolo nel 🗑️ Cestino: rimettilo con Cerca → 🗑️ Cestino → ♻️ Recupera.'
     html(fin.q('#f-codice-err'), c ? esc(e) : '')
     return !e
   }
@@ -804,6 +804,13 @@ function finestraArticolo(art, dopo, bloccaUnita, prefill) {
     var r = nuovo ? await sb.from('rf_articoli').insert(dati).select('id').single()
                   : await sb.from('rf_articoli').update(dati).eq('id', art.id).select('id').single()
     b.disabled = false
+    // v8.1 (Fable 23.11): codice doppio (l'elenco in memoria era vecchio: un altro ha appena creato o messo nel Cestino quel codice) → messaggio chiaro
+    if (r.error && nuovo && /duplicate key|rf_articoli_codice_unico|23505/i.test(String(r.error.code || '') + ' ' + (r.error.message || ''))) {
+      await caricaArticoli(true).catch(function () {})
+      return html(f.q('#f-errore'), banner('err', esc(codiceNelCestino(dati.codice)
+        ? 'Non salvato: il codice «' + dati.codice + '» è di un articolo nel 🗑️ Cestino. Rimettilo con Cerca → 🗑️ Cestino → ♻️ Recupera.'
+        : 'Non salvato: il codice «' + dati.codice + '» esiste già (anche fra gli archiviati). Scegli un altro codice o usa l\'articolo che c\'è.')))
+    }
     if (r.error) return html(f.q('#f-errore'), banner('err', esc('Non salvato: ' + spiegaErrore(r.error))))
     f.chiudi()
     await caricaArticoli(true)

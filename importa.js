@@ -700,6 +700,8 @@ async function preparaAbbinamento() {
     if (r.codice_ct) {
       var a = articoloDaCodice(r.codice_ct)
       if (a) { r.articoloId = a.id; r.fonte = 'Codice CT'; r.sicura = true }
+      // v8.1 (Fable 23.11): il «Codice CT» è di un articolo nel 🗑️ Cestino → messaggio chiaro (mai l'errore generico del codice doppio)
+      else if (codiceNelCestino(r.codice_ct)) r.avvisi.push('Il «Codice CT» ' + r.codice_ct + ' è di un articolo nel 🗑️ Cestino: rimettilo con Cerca → 🗑️ Cestino → ♻️ Recupera, poi abbina la riga.')
       return
     }
     var cod = (r.codice || '').trim().toLowerCase(), desc = RFC.descrizioneNorm(r.descrizione)

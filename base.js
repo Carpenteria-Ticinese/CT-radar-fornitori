@@ -387,6 +387,11 @@ function articoloDaCodice(c) {
   for (var i = 0; i < RF.articoli.length; i++) if (RF.articoli[i].codice.toLowerCase() === t && !RF.articoli[i].nel_cestino) return RF.articoli[i]   // v8.1: mai un articolo nel Cestino
   return null
 }
+// v8.1 (Fable 23.11): il codice è di un articolo nel 🗑️ Cestino? (per un messaggio chiaro al posto dell'errore del codice doppio)
+function codiceNelCestino(c) {
+  var t = String(c || '').trim().toLowerCase()
+  return !!t && RF.articoli.some(function (x) { return x.nel_cestino && String(x.codice || '').toLowerCase() === t })
+}
 function categoriaDaId(id) {
   for (var i = 0; i < RF.categorie.length; i++) if (RF.categorie[i].id === id) return RF.categorie[i]
   return null
