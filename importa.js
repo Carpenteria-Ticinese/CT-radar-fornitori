@@ -877,7 +877,8 @@ function disegnaRigheImport() {
       var t = IMP.righe[b.dataset.tassaSomma], sel = box.querySelector('[data-tassa-scelta="' + b.dataset.tassaSomma + '"]')
       var dest = sel && sel.value !== '' ? IMP.righe[sel.value] : null
       if (!dest) return toast('Scegli a quale riga va la tassa.')
-      RFC.sommaTassa(dest, t, 'scelta del titolare all\'import')
+      // Fable 23.11: la riga della tassa si toglie SOLO se la tassa è davvero sommata (sommaTassa dice no se l'importo non è > 0)
+      if (!RFC.sommaTassa(dest, t, 'scelta del titolare all\'import')) return toast('Tassa NON sommata: il suo importo non è più grande di 0. La riga resta: controlla il documento.')
       IMP.righe.splice(IMP.righe.indexOf(t), 1)
       IMP.righe.forEach(function (r, i) { r.i = i })
       dest.confermata = false; calcolaRiga(dest); passoConferma()
@@ -979,7 +980,8 @@ async function salvaImport() {
         variante: x.variante, nota: x.nota,
         // v8.0 (RF_31): tasse dentro l'extra di questo prezzo; riga di tassa non assegnata (resta gialla)
         tasse: RF.tasse && RF.tasse.attive && x.tasse && x.tasse.length ? x.tasse : undefined,
-        tassa_da_assegnare: RF.tasse && RF.tasse.attive && x.tassaDaAssegnare ? {
+        // (Fable 23.11: solo con importo > 0, come vuole il registro; se no l'import intero fallirebbe)
+        tassa_da_assegnare: RF.tasse && RF.tasse.attive && x.tassaDaAssegnare && Number(x.tassaDaAssegnare.importo) > 0 ? {
           descrizione: x.tassaDaAssegnare.descrizione, importo: x.tassaDaAssegnare.importo, motivo: x.tassaDaAssegnare.motivo,
           proposta: propostaSalvata(conf, x) } : undefined
       }
@@ -992,7 +994,8 @@ async function salvaImport() {
     chiudi_vecchia_versione: IMP.sostituisce
   } })
   if (r.error) throw r.error
-  await caricaArticoli(true)
+  // Fable 23.11: anche il registro delle tasse (Cerca «netto + tassa» e «Assegna la tassa» giusti subito, nella stessa sessione)
+  await Promise.all([caricaArticoli(true), caricaTasse(true)])
   var n = r.data.prezzi
   var v = el('vista-importa')
   avvisa('', '')

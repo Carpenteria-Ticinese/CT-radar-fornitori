@@ -252,12 +252,19 @@ var RFC = (function () {
   // ── Righe dell'AI → righe del programma (regole fisse) ─────────────────────
   // v8.0 (Umberto 20.11.2026): anche RPLP / TTPCP / LSVA (traffico pesante), VRG (riciclaggio), CONAI, eco-contributo.
   // NON sono tasse: «tassa d'uso» delle palette (deposito), «smaltimento …» venduto come servizio (prezzo proprio).
-  var RE_TASSA = /(tassa|tasse|contributo|tax|taxe|abgabe|geb(ü|ue)hr).{0,20}(co2|ambient|smaltim|raee|vrg|recycl|riciclag|rplp|ttpcp|lsva)|(co2|ambient).{0,10}(tassa|contributo)|\b(rplp|ttpcp|lsva|vrg|conai)\b|eco-?contribut/i
+  var RE_TASSA = /(tassa|tasse|contributo|tax|taxe|abgabe|geb(ü|ue)hr).{0,20}(co2|ambient|smaltim|raee|vrg|recycl|riciclag|rplp|ttpcp|lsva)|(co2|ambient).{0,10}(tassa|contributo)|eco-?contribut/i
+  // Le SIGLE da sole (RPLP, TTPCP, LSVA, VRG, CONAI), senza la parola tassa / contributo / tax (correzione del Fable, 23.11.2026).
+  // REGOLA: la riga è una tassa SOLO se la descrizione COMINCIA con la sigla, anche dopo «Supplemento / Suppl. / Zuschlag / Supplément /
+  // Sovrapprezzo» (es. «VRG», «RPLP 0.15», «LSVA / TTPCP», «Supplemento TTPCP»). La sigla in mezzo o in fondo (es. «Frigorifero inkl. VRG»)
+  // NON fa tassa: la riga resta un articolo, con un avviso giallo «controlla» (mai indovinare: nel dubbio, gialla).
+  var RE_SIGLA_INIZIO = /^[\s(\[«"'\-–•*]*((supplemento|suppl\.?|zuschlag|suppl[ée]ment|sovrapprezzo)\s+)?(rplp|ttpcp|lsva|vrg|conai)\b/i
+  var RE_SIGLA = /\b(rplp|ttpcp|lsva|vrg|conai)\b/i
+  function eTassaTesto(desc) { return RE_TASSA.test(desc) || RE_SIGLA_INIZIO.test(desc) }
   // v8.0: righe che NON sono un articolo (anche se hanno una cifra): una tassa sotto di loro resta gialla
   var NON_ARTICOLO = /^\s*(sub\s*-?\s*totale|totale|subtotal|total|zwischensumme|summe|sconto|ribasso|abzug|rabatt|skonto|iva\b|mwst|tva\b|arrotondamento)/i
   function eTassa(r) {
-    var desc = String((r && r.descrizione) || '')
-    return (r && r.tassa === true) || RE_TASSA.test(desc)
+    var desc = String((r && r.descrizione) || '').replace(/\s+/g, ' ').trim()
+    return (r && r.tassa === true) || eTassaTesto(desc)
   }
 
   // righeAI: come le restituisce il Worker. Ritorna righe con:
@@ -272,7 +279,7 @@ var RFC = (function () {
     var saltata = false   // v8.0: la riga del documento subito prima non è entrata (testo, subtotale senza prezzo…)
     ;(righeAI || []).forEach(function (r) {
       var desc = String(r.descrizione || '').replace(/\s+/g, ' ').trim()
-      var eTassa = r.tassa === true || RE_TASSA.test(desc)
+      var eTassa = r.tassa === true || eTassaTesto(desc)
       if (eTassa && !nuove && out.length) {
         // La tassa CO2 / Ambiente si somma come extra alla riga sopra.
         var sopra = out[out.length - 1]
@@ -290,6 +297,9 @@ var RFC = (function () {
       var campi = modificheInCampi(r.modifiche)
       var scontoNoto = true
       var avvisi = []
+      // Fable 23.11: sigla in mezzo alla descrizione (es. «inkl. VRG»): NON è una tassa, ma si guarda (nel dubbio, gialla)
+      var sigla = !eTassa && RE_SIGLA.exec(desc)
+      if (sigla) avvisi.push('Nella descrizione c\'è «' + sigla[0] + '», ma la riga non comincia con la sigla: trattata come articolo, NON come tassa. Controlla il documento')
       if (listino == null && dich != null) {
         // Solo il netto: listino = netto, sconto 0, «sconto non noto».
         listino = dich
@@ -389,6 +399,13 @@ var RFC = (function () {
       var dopo = i + 1 < righe.length ? righe[i + 1] : null   // la riga subito DOPO nel documento (senza righe saltate in mezzo)
       var sopra = prima && !prima.tassa ? prima : null
       var importo = numero(r.tassa.importo)
+      // Fable 23.11: importo 0 o negativo → non si somma e NON va «da assegnare» (il registro rf_tasse vuole importo > 0: l'import intero
+      // fallirebbe). Resta una riga normale, con un avviso che ferma «Conferma tutte»: la guarda il titolare.
+      if (importo == null || !(importo > 0)) {
+        r.avvisi = (r.avvisi || []).concat(['Riga di tassa con importo ' + (importo == null ? 'che non si legge' : fmt(importo)) +
+          ': non si somma a nessun articolo e non va fra le tasse da assegnare. Controlla il documento; se non serve, «🚫 Ignora»'])
+        out.push(r); return
+      }
       var perche = null
       // Umberto 20.11 notte: regola per TUTTI i fornitori; giallo SOLO se non è chiaro: (a) sopra non c'è un articolo (prima riga,
       // riga senza prezzo, subtotale, sconto, testo); (b) due tasse di fila (Umberto 21.11: gialle tutte e due); (c) unità diversa. La quantità non conta.
@@ -399,7 +416,6 @@ var RFC = (function () {
       // Umberto 21.11: due tasse di fila sotto lo stesso articolo → gialle TUTTE E DUE (anche la prima, che è subito sotto l'articolo)
       else if (r.tassaSotto || (dopo && dopo.tassa && !dopo.dopoRigaSaltata)) perche = 'due tasse di fila: sotto questa c\'è un\'altra tassa (gialle tutte e due)'
       else if (NON_ARTICOLO.test(prima.descrizione || '')) perche = 'subito sopra c\'è «' + prima.descrizione + '» (subtotale, sconto, totale…): non un articolo'
-      else if (importo == null || !(importo > 0)) perche = 'l\'importo della tassa non si legge'
       else if (r.unita && sopra.unita && !stessaUnita(r.unita, sopra.unita, unita)) perche = 'unità diverse (tassa per ' + r.unita + ', articolo per ' + sopra.unita + ')'
       if (perche && (prima && prima.tassa || r.dopoRigaSaltata || (prima && NON_ARTICOLO.test(prima.descrizione || '')))) sopra = null   // niente proposta se sopra non è un articolo
       if (!perche) { sommaTassa(sopra, r, 'regola: la riga subito sopra'); return }
