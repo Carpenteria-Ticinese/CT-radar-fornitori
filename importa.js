@@ -30,9 +30,10 @@ function nuovoImport() {
 }
 
 async function disegnaImporta() {
-  if (!(await caricaBase()) || !(await caricaArticoli()) || !(await caricaFornitori()) || !(await caricaTasse())) return
+  // tasse non lette prima (errore): qui si riprova sempre, non si resta con l'errore di prima
+  if (!(await caricaBase()) || !(await caricaArticoli()) || !(await caricaFornitori()) || !(await caricaTasse(!!(RF.tasse && RF.tasse.errore)))) return
   // si riprende solo la finestra di conferma (lettura già pagata); il resto riparte
-  if (IMP && IMP.passo === 3) passoConferma()
+  if (IMP && IMP.passo === 3) { await riapplicaTasseImport(); passoConferma() }
   else { nuovoImport(); passo1() }
 }
 
@@ -44,12 +45,34 @@ function intestazioneImport(n) {
     }).join('') + '</div>'
 }
 
+// ── Registro delle tasse non letto (errore vero, NON «tabella che non c'è»): rosso in Importa con «🔄 Riprova» (controllo separato 24.11.2026).
+// Finché non si legge: nessuna tassa si somma da sola (tutte gialle), niente «Somma la tassa», niente salvataggio se ci sono righe di tassa.
+var MOTIVO_TASSE_NON_LETTE = 'il registro delle tasse non si legge (premi «🔄 Riprova» in cima)'
+function tasseNonLette() { return !!(RF.tasse && RF.tasse.errore) }
+function bannerTasseImport() {
+  if (!tasseNonLette()) return ''
+  return banner('err', '🔴 <strong>' + esc(RF.tasse.errore) + '</strong><br>In questo import nessuna tassa si somma da sola: restano tutte gialle. ' +
+    'Un documento con righe di tassa non si salva finché le tasse non si leggono.' +
+    '<div class="gruppo-btn" style="margin-top:6px"><button type="button" class="btn" id="i-tasse-riprova">🔄 Riprova</button></div>')
+}
+function mostraTasseImport() {
+  html('i-tasse', bannerTasseImport())
+  if (!tasseNonLette()) return
+  el('i-tasse-riprova').addEventListener('click', async function () {
+    el('i-tasse-riprova').disabled = true
+    if (!(await caricaTasse(true))) return
+    if (tasseNonLette()) { mostraTasseImport(); return toast('Le tasse non si leggono ancora: riprova fra un minuto.') }
+    toast('🧾 Tasse lette.')
+    if (IMP && IMP.passo === 3) { await riapplicaTasseImport(); passoConferma() } else mostraTasseImport()
+  })
+}
+
 // ═════════════════════════════════════════════════════════════════════════════
 // PASSO 1 — il documento
 // ═════════════════════════════════════════════════════════════════════════════
 function passo1() {
   var v = el('vista-importa')
-  v.innerHTML = intestazioneImport(1) +
+  v.innerHTML = intestazioneImport(1) + '<div id="i-tasse"></div>' +
     (RF.imp && RF.imp.worker_url ? '' : banner('warn', 'La lettura con l\'AI non è attiva: il titolare deve scrivere l\'indirizzo del Worker in ⚙️ Impostazioni. Le schede di richiesta compilate (Excel con «Codice CT») si importano lo stesso.')) +
     '<div class="scheda">' +
       '<h2>Dai al programma l\'offerta così com\'è</h2>' +
@@ -72,6 +95,7 @@ function passo1() {
     '<div class="barra-azioni"><button type="button" class="btn" id="i-annulla">Annulla</button>' +
       '<div class="spazio"></div><button type="button" class="btn btn-primario" id="i-avanti">Avanti →</button></div>'
 
+  mostraTasseImport()
   function scelto(f) {
     if (!f) return
     IMP.file = f
@@ -532,8 +556,9 @@ function dopoLettura() {
   var testoDoc = IMP.parti.map(function (p) {
     return p.contenuto.filter(function (c) { return c.tipo === 'testo' }).map(function (c) { return c.testo }).join('\n')
   }).join('\n')
-  // v8.0: con RF_31 la riga della tassa resta da decidere (applicaTasse, quando si sa il fornitore); senza RF_31 come prima
-  IMP.righe = RFC.preparaRighe(IMP.letto.righe, { tasseNuove: !!(RF.tasse && RF.tasse.attive) }).map(function (r, i) {
+  // v8.0: con RF_31 la riga della tassa resta da decidere (applicaTasse, quando si sa il fornitore); senza RF_31 come prima.
+  // Registro che non si legge (errore): come con RF_31, così nessuna tassa si somma da sola (tutte gialle).
+  IMP.righe = RFC.preparaRighe(IMP.letto.righe, { tasseNuove: !!(RF.tasse && RF.tasse.attive) || tasseNonLette() }).map(function (r, i) {
     r.i = i; r.articoloId = null; r.fonte = null; r.sicura = false; r.candidati = []
     r.confermata = false; r.ignorata = false; r.fattoreManuale = null
     if (!r.variante && r.codice && testoDoc &&
@@ -569,7 +594,7 @@ function indovinaFornitore(nome, piva) {
 function sceltaFornitore() {
   var t = IMP.letto.testata || {}
   var v = el('vista-importa')
-  v.innerHTML = intestazioneImport(3) +
+  v.innerHTML = intestazioneImport(3) + '<div id="i-tasse"></div>' +
     '<div class="scheda"><h2>🏭 Fornitore</h2>' +
       '<p>Nel documento: <strong>' + esc(t.fornitore || '(non scritto)') + '</strong>' + (t.partita_iva ? ' · ' + esc(t.partita_iva) : '') +
         (t.numero ? ' · n° <strong>' + esc(t.numero) + '</strong>' : '') + (t.data ? ' · del ' + RFC.fmtData(t.data) : '') + '</p>' +
@@ -585,6 +610,7 @@ function sceltaFornitore() {
     '<div class="barra-azioni"><button type="button" class="btn" id="i-annulla">Annulla</button>' +
       '<div class="info">' + IMP.righe.length + ' voci lette · ' + RFC.fmt(costoCHF(IMP.usd)) + ' CHF</div>' +
       '<button type="button" class="btn btn-primario" id="i-avanti">Avanti →</button></div>'
+  mostraTasseImport()
   el('i-annulla').addEventListener('click', annullaImport)
   if (el('i-copia-nome')) el('i-copia-nome').addEventListener('click', function () { copiaTesto(t.fornitore) })
   el('i-ricarica').addEventListener('click', async function () {
@@ -607,23 +633,46 @@ async function annullaImport() {
   nuovoImport(); passo1()
 }
 
+// v8.0: le tasse. Regola «la riga sopra» se per questo fornitore è accesa (con RF_33 per tutti, anche i fornitori appena creati);
+// si legge dal database ADESSO (il fornitore può essere nato in questo import). Se non si legge: tutte gialle, mai indovinare.
+async function applicaTasseImport() {
+  var T = RF.tasse || {}, regola = false, motivo = null
+  if (!T.attive && !T.errore && !IMP.righe.some(function (r) { return r.tassa })) return     // senza RF_31: come la v7.9
+  IMP.tasseNonLette = !!T.errore
+  if (T.errore) motivo = MOTIVO_TASSE_NON_LETTE
+  else if (!T.attive) motivo = 'il registro delle tasse non c\'è sul database'
+  else {
+    var rr = await conRiprova(function () { return sb.from('rf_fornitori').select('id,tasse_riga_prima').eq('id', IMP.fornitoreId) })
+    var letta = !rr.error && rr.data && rr.data.length === 1
+    regola = letta ? rr.data[0].tasse_riga_prima === true : false
+    RF.tasse.rigaPrima[IMP.fornitoreId] = regola
+    if (!letta) motivo = 'la regola delle tasse di questo fornitore non si legge (esci e rientra; se continua, avvisa il titolare)'
+    // tasse rimaste gialle SOLO perché il registro non si leggeva: ora si decidono davvero (non quelle già confermate o ignorate)
+    IMP.righe.forEach(function (r) {
+      if (!r.tassaDaAssegnare || r.tassaDaAssegnare.motivo !== MOTIVO_TASSE_NON_LETTE || r.confermata || r.ignorata) return
+      r.tassaDaAssegnare = null; r.tassaValutata = false
+      r.avvisi = (r.avvisi || []).filter(function (x) { return !/^Tassa da assegnare/.test(x) })
+    })
+  }
+  IMP.righe = RFC.applicaTasse(IMP.righe, { rigaPrima: regola, unita: RF.unita, motivoNo: motivo })
+  IMP.righe.forEach(function (r, i) { r.i = i })
+}
+// registro letto di nuovo (🔄 Riprova, o rientrando in Importa) mentre la finestra di conferma è aperta
+async function riapplicaTasseImport() {
+  if (!IMP.tasseNonLette || tasseNonLette()) return
+  var prima = IMP.righe.map(function (r) { return [r, (r.tasse || []).length] })
+  await applicaTasseImport()
+  prima.forEach(function (x) { if ((x[0].tasse || []).length !== x[1]) x[0].confermata = false })     // prezzo cambiato: si riconferma
+  IMP.righe.forEach(calcolaRiga)
+}
+
 async function preparaAbbinamento() {
   html('i-msg', banner('info', '⏳ Preparo l\'abbinamento…'))
   if (!(await sessioneValida())) return
   IMP.fornitoreId = await assicuraFornitoreRadar(IMP.contattoId)
   IMP.fornitore = fornitoreDaId(IMP.fornitoreId)
   var rad = IMP.fornitore.radar || {}
-  // v8.0: le tasse. Regola «la riga sopra» se per questo fornitore è accesa (con RF_33 per tutti, anche i fornitori appena creati);
-  // si legge dal database ADESSO (il fornitore può essere nato in questo import). Se non si legge: tutte gialle, mai indovinare.
-  if (RF.tasse && RF.tasse.attive) {
-    var rr = await conRiprova(function () { return sb.from('rf_fornitori').select('id,tasse_riga_prima').eq('id', IMP.fornitoreId) })
-    var regola = !rr.error && rr.data && rr.data.length === 1 ? rr.data[0].tasse_riga_prima === true : false
-    var letta = !rr.error && rr.data && rr.data.length === 1
-    RF.tasse.rigaPrima[IMP.fornitoreId] = regola
-    IMP.righe = RFC.applicaTasse(IMP.righe, { rigaPrima: regola, unita: RF.unita,
-      motivoNo: letta ? null : 'la regola delle tasse di questo fornitore non si legge (esci e rientra; se continua, avvisa il titolare)' })
-    IMP.righe.forEach(function (r, i) { r.i = i })
-  }
+  await applicaTasseImport()   // v8.0: le tasse
   IMP.tipoNuovi = (rad.attivita || []).indexOf('Subappalti') >= 0 ? 'Subappalto' : 'Materiale'
   var t = IMP.letto.testata || {}
   var q = await Promise.all([
@@ -769,7 +818,7 @@ function passoConferma() {
   var t = IMP.letto.testata || {}
   var v = el('vista-importa')
   var nBlocco = IMP.righe.filter(function (r) { return confermabileInBlocco(r) && !r.confermata }).length
-  v.innerHTML = intestazioneImport(3) +
+  v.innerHTML = intestazioneImport(3) + '<div id="i-tasse"></div>' +
     '<div class="scheda">' +
       '<div class="intestazione"><h2>🏭 ' + esc(IMP.fornitore.nome) + '</h2></div>' +
       '<p>' + esc([t.tipo, t.numero ? 'n° ' + t.numero : '', t.data ? 'del ' + RFC.fmtData(t.data) : '',
@@ -795,6 +844,7 @@ function passoConferma() {
     '<div class="barra-azioni"><button type="button" class="btn" id="i-annulla">Annulla</button>' +
       '<div class="info" id="i-riepilogo"></div>' +
       '<button type="button" class="btn btn-primario" id="i-salva">💾 Salva</button></div>'
+  mostraTasseImport()
   el('i-tipo-nuovi').addEventListener('change', function () { IMP.tipoNuovi = this.value })
   el('i-filtro').addEventListener('change', function () { IMP.filtro = this.value; disegnaRigheImport() })
   el('i-annulla').addEventListener('click', annullaImport)
@@ -877,8 +927,14 @@ function disegnaRigheImport() {
       var t = IMP.righe[b.dataset.tassaSomma], sel = box.querySelector('[data-tassa-scelta="' + b.dataset.tassaSomma + '"]')
       var dest = sel && sel.value !== '' ? IMP.righe[sel.value] : null
       if (!dest) return toast('Scegli a quale riga va la tassa.')
+      // controllo separato 24.11: stessa regola della somma da sola: unità diversa, che manca, o % → NON si somma, si dice, resta gialla
+      var no = RFC.motivoUnitaTassa(t, dest, RF.unita)
+      if (no) {
+        html(box.querySelector('[data-tassa-err="' + t.i + '"]'), banner('err', esc('Tassa NON sommata: ' + no + '. Resta gialla: scegli un\'altra riga, oppure lasciala così e controlla il documento.')))
+        return toast('Tassa NON sommata: ' + no)
+      }
       // Fable 23.11: la riga della tassa si toglie SOLO se la tassa è davvero sommata (sommaTassa dice no se l'importo non è > 0)
-      if (!RFC.sommaTassa(dest, t, 'scelta del titolare all\'import')) return toast('Tassa NON sommata: il suo importo non è più grande di 0. La riga resta: controlla il documento.')
+      if (!RFC.sommaTassa(dest, t, 'scelta del titolare all\'import', RF.unita)) return toast('Tassa NON sommata: il suo importo non è più grande di 0. La riga resta: controlla il documento.')
       IMP.righe.splice(IMP.righe.indexOf(t), 1)
       IMP.righe.forEach(function (r, i) { r.i = i })
       dest.confermata = false; calcolaRiga(dest); passoConferma()
@@ -938,6 +994,10 @@ function disegnaRigheImport() {
 async function salvaImport() {
   var conf = IMP.righe.filter(function (r) { return r.confermata && r.articoloId && r.fattore })
   var aperte = IMP.righe.filter(function (r) { return !r.confermata && !r.ignorata }).length
+  // registro delle tasse non letto: salvare ora perderebbe le tasse (sommate e gialle). Ci si ferma finché non si legge.
+  if (tasseNonLette() && IMP.righe.some(function (x) { return !x.ignorata && (x.tassa || (x.tasse || []).length) })) {
+    return avvisa('err', esc(RF.tasse.errore) + ' <strong>Non ho salvato niente</strong>: nel documento ci sono righe di tassa e il registro andrebbe perso. Premi «🔄 Riprova» in cima alla pagina, poi salva.')
+  }
   if (!conf.length) return toast('Nessuna riga confermata: premi ✔️ Conferma sulle righe da salvare.')
   if (aperte && !(await conferma('Righe non confermate', aperte + (aperte === 1 ? ' riga non è confermata e NON verrà salvata.' : ' righe non sono confermate e NON verranno salvate.') + ' Continuare?', 'Salva le confermate'))) return
 
@@ -1021,12 +1081,13 @@ function bloccoTassaImport(r) {
   var prop = t.propostaRiga || null
   var testa = '<div class="tassa-blocco"><strong>🟡 Tassa da assegnare:</strong> ' + esc(t.descrizione) + ' ' + RFC.fmt(t.importo, 4) + ' / ' + esc(r.unita || '?') +
     (prop ? '<br><span class="piccolo">Riga sopra nell\'offerta: ' + esc(prop.descrizione) + ' (solo una proposta: mai scelta da sola)</span>' : '')
+  if (tasseNonLette()) return testa + '<br><span class="piccolo">Le tasse non si leggono: prima «🔄 Riprova» in cima, poi si sceglie.</span></div>'
   if (!RF.titolare) return testa + '<br><span class="piccolo">La sceglie il titolare. Se la salvi così resta un prezzo a parte, giallo «tassa da assegnare».</span></div>'
   return testa + '<div class="griglia" style="margin-top:6px"><div><label for="tx-' + r.i + '">Somma la tassa a</label>' +
     '<select id="tx-' + r.i + '" data-tassa-scelta="' + r.i + '"><option value="">— scegli la riga —</option>' +
-    altre.map(function (x) { return '<option value="' + x.i + '">' + esc((x.codice ? x.codice + ' · ' : '') + x.descrizione) + '</option>' }).join('') + '</select></div></div>' +
+    altre.map(function (x) { return '<option value="' + x.i + '">' + esc((x.codice ? x.codice + ' · ' : '') + x.descrizione + ' (per ' + (x.unita || '?') + ')') + '</option>' }).join('') + '</select></div></div>' +
     '<div class="gruppo-btn" style="margin-top:6px"><button type="button" class="btn btn-primario" data-tassa-somma="' + r.i + '">➕ Somma la tassa</button>' +
-    '<button type="button" class="btn" data-tassa-no="' + r.i + '">🚫 Non è una tassa</button></div></div>'
+    '<button type="button" class="btn" data-tassa-no="' + r.i + '">🚫 Non è una tassa</button></div><div data-tassa-err="' + r.i + '"></div></div>'
 }
 // la proposta (riga sopra) vale solo se anche quella riga si salva e viene PRIMA: indice nel salvataggio, se no niente
 function propostaSalvata(conf, x) {

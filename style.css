@@ -246,10 +246,15 @@ td.origine { overflow-wrap: anywhere; }
 .finestra header { padding: 14px 16px; border-bottom: 1px solid var(--border-lt); display: flex; align-items: center; gap: 8px; }
 .finestra header h2 { margin: 0; flex: 1; }
 .finestra .contenuto { padding: 12px 16px; overflow: auto; flex: 1; }
-.finestra footer { padding: 10px 16px; border-top: 1px solid var(--border-lt); display: flex; gap: 10px; align-items: center; }
+.finestra footer { padding: 10px 16px; border-top: 1px solid var(--border-lt); display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+.finestra footer .btn { max-width: 100%; white-space: normal; }
+.finestra .scelta { overflow-wrap: anywhere; }   /* nomi lunghi senza spazi: a capo, niente scorrimento di lato */
 @media (max-width: 600px) {
   .finestra-sfondo { padding: 0; }
-  .finestra { max-height: 100vh; height: 100vh; border-radius: 0; }
+  .finestra { max-height: 100vh; height: 100vh; max-height: 100dvh; height: 100dvh; border-radius: 0; }
+  /* telefono: i tasti in fondo vanno a capo e riempiono la riga (prima «➕ Somma la tassa» finiva fuori dallo schermo) */
+  .finestra footer .spazio { display: none; }
+  .finestra footer .btn { flex: 1 1 auto; }
 }
 
 /* ── Importa: righe da confermare ─────────────────────────────────────── */
@@ -336,3 +341,4 @@ details#cv-rotolo summary { cursor: pointer; min-height: 44px; display: flex; al
 .tassa-riga { font-weight: 600; }
 .tassa-blocco { margin-top: 8px; padding: 8px 10px; border-radius: 8px; background: var(--warn-bg); color: var(--warn); border: 2px solid #fcd34d; }
 .tassa-blocco select { max-width: 100%; }
+.tassa-blocco [data-tassa-err] .banner { margin: 8px 0 0; }

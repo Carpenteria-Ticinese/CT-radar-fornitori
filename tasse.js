@@ -8,23 +8,27 @@
 
 RF.tasse = { attive: false, righe: [], errore: null, perPrezzo: {}, perTassaPrezzo: {}, daAssegnarePerArticolo: {}, perArticoloTassa: {}, rigaPrima: {} }
 
-function tabellaMancante(e) {
-  var t = String((e && (e.code || '')) + ' ' + (e && (e.message || '')))
-  return /42P01|PGRST205|PGRST204|42703|does not exist|Could not find the table|tasse_riga_prima/i.test(t)
+// «tabella mancante» = SOLO rf_tasse che non c'è sul database (RF_31 non applicato). Ogni altro errore (tempo scaduto, permesso, rete,
+// colonna che manca) è un ERRORE DI LETTURA: non si tratta mai come «tabella che non c'è» (controllo separato 24.11.2026).
+function tabellaTasseMancante(e) {
+  if (!e) return false
+  return /^(42P01|PGRST205)$/.test(String(e.code || '')) && /rf_tasse\b/.test(String(e.message || ''))
 }
 
-// Legge il registro delle tasse e la regola dei fornitori. Zero righe è possibile (nessuna tassa): non è un errore.
+// Legge il registro delle tasse e la regola dei fornitori. Zero tasse è possibile: non è un errore. Zero FORNITORI no: con i permessi del
+// database una lettura negata dà zero righe senza errore, e allora non vale neanche «zero tasse».
 async function caricaTasse(forza) {
   if (RF.caricato.tasse && !forza) return true
   if (!(await sessioneValida())) return false
   var r = await Promise.all([
     leggiAPagine(function () { return sb.from('rf_tasse').select('*').order('creato_il').order('id') }).then(function (x) { return { data: x } }, function (e) { return { error: e } }),
-    conRiprova(function () { return sb.from('rf_fornitori').select('id,tasse_riga_prima').eq('tasse_riga_prima', true) })
+    leggiAPagine(function () { return sb.from('rf_fornitori').select('id,tasse_riga_prima').order('id') }).then(function (x) { return { data: x } }, function (e) { return { error: e } })
   ])
   var T = { attive: false, righe: [], errore: null, perPrezzo: {}, perTassaPrezzo: {}, daAssegnarePerArticolo: {}, perArticoloTassa: {}, rigaPrima: {} }
-  if (r[0].error || r[1].error) {
-    var e = r[0].error || r[1].error
-    if (tabellaMancante(e)) { RF.tasse = T; RF.caricato.tasse = true; return true }     // RF_31 non c'è ancora: come la v7.9
+  if (tabellaTasseMancante(r[0].error)) { RF.tasse = T; RF.caricato.tasse = true; return true }     // RF_31 non c'è ancora: come la v7.9
+  var e = r[0].error || r[1].error || (r[1].data && r[1].data.length ? null : { message: 'zero fornitori letti, non può essere: esci e rientra.' })
+  if (e) {
+    // in Importa: rosso, nessuna tassa sommata da sola, niente salvataggio con righe di tassa (importa.js)
     T.errore = 'Tasse non lette: ' + spiegaErrore(e)
     RF.tasse = T; RF.caricato.tasse = true; return true
   }
@@ -39,7 +43,7 @@ async function caricaTasse(forza) {
       ;(T.perArticoloTassa[x.tassa_articolo_id] = T.perArticoloTassa[x.tassa_articolo_id] || []).push(x)
     }
   })
-  ;(r[1].data || []).forEach(function (f) { T.rigaPrima[f.id] = true })
+  r[1].data.forEach(function (f) { if (f.tasse_riga_prima === true) T.rigaPrima[f.id] = true })
   RF.tasse = T
   RF.caricato.tasse = true
   return true
@@ -127,6 +131,7 @@ async function finestraAssegnaTassa(art, dopo) {
       .eq('fornitore_id', x.fornitore_id).order('codice')
   })
   if (q.error) return avvisa('err', esc('Prezzi del fornitore non letti: ' + spiegaErrore(q.error)))
+  var rigaTassa = (q.data || []).filter(function (p) { return p.id === x.tassa_prezzo_id })[0] || null   // la sua unità: si somma solo alla stessa
   var tutti = (q.data || []).filter(function (p) { return p.id !== x.tassa_prezzo_id && !RF.tasse.perTassaPrezzo[p.id] })
   if (!tutti.length) return avvisa('err', 'Nessun prezzo di questo fornitore letto: non può essere zero. Esci e rientra.')
   var stessoDoc = tutti.filter(function (p) { return x.documento_id && p.documento_id === x.documento_id })
@@ -140,7 +145,7 @@ async function finestraAssegnaTassa(art, dopo) {
   }
   apriFinestra({
     titolo: '🧾 A quale articolo va la tassa?', larga: true,
-    html: '<p><strong>' + esc(x.descrizione) + ' ' + RFC.fmt(x.importo, 4) + ' CHF</strong> per unità del fornitore.</p>' +
+    html: '<p><strong>' + esc(x.descrizione) + ' ' + RFC.fmt(x.importo, 4) + ' CHF</strong> per ' + esc((rigaTassa && rigaTassa.unita_fornitore) || '? (unità non scritta)') + ' (unità del fornitore).</p>' +
       (x.motivo ? '<p class="aiuto">Perché è gialla: ' + esc(x.motivo) + '.</p>' : '') +
       '<p class="aiuto">«➕ Somma» = prezzo nuovo dell\'articolo con la tassa dentro (il prezzo di prima resta nello storico). «✅ È già dentro» = il prezzo ha già la tassa. ' +
       'Preventivi prende il prezzo con la tassa solo nelle offerte nuove, dopo «Leggi i prezzi da Materiali» → «Conferma».</p>' +
@@ -154,13 +159,25 @@ async function finestraAssegnaTassa(art, dopo) {
       { testo: '➕ Somma la tassa', classe: 'btn-primario', azione: function (f) { esegui(f, 'somma') } }
     ]
   })
+  // l'errore è in fondo all'elenco: si porta a vista (sul telefono l'elenco è lungo)
+  function errore(testo) {
+    html('at-err', banner('err', testo))
+    var d = el('at-err'); if (d && d.scrollIntoView) d.scrollIntoView({ block: 'nearest' })
+  }
   async function esegui(f, modo) {
     var sc = f.q('.contenuto').querySelector('input[name="at-prezzo"]:checked')
-    if (modo !== 'non_tassa' && !sc) return html('at-err', banner('err', 'Scegli l\'articolo a cui va la tassa.'))
+    if (modo !== 'non_tassa' && !sc) return errore('Scegli l\'articolo a cui va la tassa.')
+    if (modo === 'somma') {
+      // la stessa regola dell'import (il database, rf_assegna_tassa, rifiuta le unità diverse ma non quelle che mancano né le %)
+      var dest = tutti.filter(function (p) { return p.id === sc.value })[0] || {}
+      var no = RFC.motivoUnitaTassa({ descrizione: x.descrizione, unita: rigaTassa && rigaTassa.unita_fornitore },
+                                    { descrizione: dest.descrizione_fornitore || dest.descrizione, unita: dest.unita_fornitore }, RF.unita)
+      if (no) return errore(esc('Tassa NON sommata: ' + no + '. Resta gialla: scegli un altro articolo, oppure chiudi e controlla il documento.'))
+    }
     if (modo === 'non_tassa' && !(await conferma('Non è una tassa', 'La riga resta un articolo con il suo prezzo, come tutti gli altri. Va bene?', '🚫 Non è una tassa'))) return
     if (!(await sessioneValida())) return
     var r = await sb.rpc('rf_assegna_tassa', { p_tassa: x.id, p_modo: modo, p_prezzo: sc ? sc.value : null })
-    if (r.error) return html('at-err', banner('err', esc('Non riuscito: ' + spiegaErrore(r.error))))
+    if (r.error) return errore(esc('Non riuscito: ' + spiegaErrore(r.error)))
     f.chiudi()
     await Promise.all([caricaTasse(true), caricaArticoli(true)])
     toast(modo === 'somma' ? '➕ Tassa sommata: salvato' : modo === 'dentro' ? '✅ Segnata «già dentro»: salvato' : '🚫 Non è una tassa: salvato')

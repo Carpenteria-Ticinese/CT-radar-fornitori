@@ -389,7 +389,7 @@ var RFC = (function () {
   // ── Tasse dei fornitori (v8.0, Umberto 20.11.2026) ─────────────────────────
   // La riga di una tassa va all'articolo a cui si riferisce = la riga subito PRIMA nell'offerta (rf_fornitori.tasse_riga_prima: con RF_33
   // accesa per tutti; il titolare la può spegnere per un fornitore). Giallo «tassa da assegnare», sceglie il titolare, SOLO se non è chiaro:
-  // sopra non c'è un articolo (prima riga, riga senza prezzo, subtotale, sconto…), due tasse di fila, unità diversa, importo mancante.
+  // sopra non c'è un articolo (prima riga, riga senza prezzo, subtotale, sconto…), due tasse di fila, unità diversa o che manca, tassa in %, importo mancante.
   function nomeTassa(desc) {
     var d = String(desc || '')
     if (/co2/i.test(d)) return 'tassa CO2'
@@ -399,8 +399,24 @@ var RFC = (function () {
     if (/ambient/i.test(d)) return 'tassa ambiente'
     return 'tassa'
   }
-  // somma la tassa (riga t) al prezzo della riga «sopra»: extra + importo, netto di nuovo, la tassa ricordata in sopra.tasse
-  function sommaTassa(sopra, t, motivo) {
+  // ── L'unità della tassa (controllo separato 24.11.2026, «mai indovinare»): UNA regola sola, per la somma da sola e per quella a mano.
+  // La tassa si somma solo se tassa e articolo hanno la STESSA unità scritta (con le abbreviazioni) e la tassa non è in percento.
+  // Unità che manca (tassa a corpo? per consegna?) o diversa, o «%» nel testo o nell'unità → il perché in parole, e resta gialla.
+  // null = si può sommare. Non si calcola niente da quantità e totale.
+  var RE_PERCENTO = /[%‰％]|\bper\s?cento\b|\bpercent|\bprozent|\bpour\s?cent/i
+  function unitaScritta(u) { var t = String(u == null ? '' : u).trim(); return /[a-zà-ÿ]/i.test(t) ? t : '' }   // «», «-», «?», «1» = non scritta
+  function motivoUnitaTassa(t, sopra, elenco) {
+    if (RE_PERCENTO.test([t.descrizione, t.tassa && t.tassa.descrizione, t.unita].join(' '))) return 'la tassa è in percento (%): non è un importo per unità'
+    var ut = unitaScritta(t.unita), ua = unitaScritta(sopra.unita)
+    if (!ut) return 'manca l\'unità della tassa: non si sa se è per unità, a corpo o per consegna'
+    if (!ua) return 'manca l\'unità dell\'articolo' + (sopra.descrizione ? ' «' + sopra.descrizione + '»' : '') + ': la tassa è per ' + ut
+    if (ut.toLowerCase() === ua.toLowerCase() || stessaUnita(ut, ua, elenco)) return null
+    return 'unità diverse (tassa per ' + ut + ', articolo per ' + ua + ')'
+  }
+  // somma la tassa (riga t) al prezzo della riga «sopra»: extra + importo, netto di nuovo, la tassa ricordata in sopra.tasse.
+  // false (niente sommato) se l'importo non è > 0 o se l'unità non è la stessa (motivoUnitaTassa): chi chiama lascia la riga della tassa.
+  function sommaTassa(sopra, t, motivo, elenco) {
+    if (motivoUnitaTassa(t, sopra, elenco)) return false
     var importo = numero(t.tassa ? t.tassa.importo : t.listino)
     if (importo == null || !(importo > 0)) return false
     sopra.extra = arrotonda((Number(sopra.extra) || 0) + importo, 4)
@@ -439,7 +455,7 @@ var RFC = (function () {
       }
       var perche = null
       // Umberto 20.11 notte: regola per TUTTI i fornitori; giallo SOLO se non è chiaro: (a) sopra non c'è un articolo (prima riga,
-      // riga senza prezzo, subtotale, sconto, testo); (b) due tasse di fila (Umberto 21.11: gialle tutte e due); (c) unità diversa. La quantità non conta.
+      // riga senza prezzo, subtotale, sconto, testo); (b) due tasse di fila (Umberto 21.11: gialle tutte e due); (c) unità diversa o che manca, tassa in % (24.11). La quantità non conta.
       if (!rigaPrima) perche = (opz && opz.motivoNo) || 'per questo fornitore il titolare ha spento la regola «la tassa va all\'articolo sopra»'
       else if (!prima) perche = 'è la prima riga: sopra non c\'è un articolo'
       else if (r.dopoRigaSaltata) perche = 'subito sopra, nel documento, c\'è una riga senza prezzo (testo, subtotale…): non un articolo'
@@ -447,9 +463,9 @@ var RFC = (function () {
       // Umberto 21.11: due tasse di fila sotto lo stesso articolo → gialle TUTTE E DUE (anche la prima, che è subito sotto l'articolo)
       else if (r.tassaSotto || (dopo && dopo.tassa && !dopo.dopoRigaSaltata)) perche = 'due tasse di fila: sotto questa c\'è un\'altra tassa (gialle tutte e due)'
       else if (NON_ARTICOLO.test(prima.descrizione || '')) perche = 'subito sopra c\'è «' + prima.descrizione + '» (subtotale, sconto, totale…): non un articolo'
-      else if (r.unita && sopra.unita && !stessaUnita(r.unita, sopra.unita, unita)) perche = 'unità diverse (tassa per ' + r.unita + ', articolo per ' + sopra.unita + ')'
+      else perche = motivoUnitaTassa(r, sopra, unita)   // unità diversa o che manca, tassa in percento
       if (perche && (prima && prima.tassa || r.dopoRigaSaltata || (prima && NON_ARTICOLO.test(prima.descrizione || '')))) sopra = null   // niente proposta se sopra non è un articolo
-      if (!perche) { sommaTassa(sopra, r, 'regola: la riga subito sopra'); return }
+      if (!perche) { sommaTassa(sopra, r, 'regola: la riga subito sopra', unita); return }
       r.tassaDaAssegnare = { descrizione: r.tassa.descrizione, importo: importo, motivo: perche, proposta: sopra ? out.indexOf(sopra) : null, propostaRiga: sopra }   // propostaRiga: la riga stessa (gli indici cambiano quando una tassa si somma)
       r.avvisi = (r.avvisi || []).concat(['Tassa da assegnare: ' + perche])
       out.push(r)
@@ -537,7 +553,7 @@ var RFC = (function () {
     descrizioneNorm: descrizioneNorm, nomeNorm: nomeNorm,
     codiceValido: codiceValido, perchéCodiceNonValido: perchéCodiceNonValido, proponiCodice: proponiCodice,
     siglaUnita: siglaUnita, stessaUnita: stessaUnita, proponiFattore: proponiFattore, preparaRighe: preparaRighe,
-    eTassa: eTassa, nomeTassa: nomeTassa, sommaTassa: sommaTassa, applicaTasse: applicaTasse, testoTasse: testoTasse,
+    eTassa: eTassa, nomeTassa: nomeTassa, motivoUnitaTassa: motivoUnitaTassa, sommaTassa: sommaTassa, applicaTasse: applicaTasse, testoTasse: testoTasse,
     PASSO_CHF_DI_BASE: PASSO_CHF_DI_BASE, perEccesso: perEccesso, nettoChf: nettoChf,
     fmt: fmt, fmtPct: fmtPct, fmtData: fmtData, timbro: timbro, oggiISO: oggiISO, dataISO: dataISO
   }
