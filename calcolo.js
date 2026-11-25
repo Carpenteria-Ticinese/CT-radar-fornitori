@@ -153,7 +153,7 @@ var RFC = (function () {
     [/^(m2|mq|m²) ?(al|\/) ?mese$/, 'm² al mese'],
     [/^(m3|mc|m³|metri? cub\w*)$/, 'm³'],
     [/^(m|m1|ml|mt|lfm|metri? line\w*|metro)$/, 'ml'],
-    [/^(pz|pz\.|pc|pce|pcs|st|stk|stück|n|nr|no|pezz\w*|cad|cad\.)$/, 'pz'],
+    [/^(pz|pz\.|pc|pce|pcs|st|stk|stk\.|stück|n|nr|no|pezz\w*|cad|cad\.)$/, 'pz'],
     [/^(kg|kilo|chil\w*)$/, 'kg'],
     [/^(100 ?kg|q|ql|q\.? ?li|qli|quintal\w*)$/, '100 kg'],
     [/^(t|to|ton|tonn\w*)$/, 't'],
@@ -389,7 +389,7 @@ var RFC = (function () {
   // ── Tasse dei fornitori (v8.0, Umberto 20.11.2026) ─────────────────────────
   // La riga di una tassa va all'articolo a cui si riferisce = la riga subito PRIMA nell'offerta (rf_fornitori.tasse_riga_prima: con RF_33
   // accesa per tutti; il titolare la può spegnere per un fornitore). Giallo «tassa da assegnare», sceglie il titolare, SOLO se non è chiaro:
-  // sopra non c'è un articolo (prima riga, riga senza prezzo, subtotale, sconto…), due tasse di fila, unità diversa o che manca, tassa in %, importo mancante.
+  // sopra non c'è un articolo (prima riga, riga senza prezzo, subtotale, sconto…), due tasse di fila, unità diversa o che manca, tassa in % (anche solo nella nota o come supplemento) o con sconto, unità con la parentesi, importo mancante.
   function nomeTassa(desc) {
     var d = String(desc || '')
     if (/co2/i.test(d)) return 'tassa CO2'
@@ -404,12 +404,31 @@ var RFC = (function () {
   // Unità che manca (tassa a corpo? per consegna?) o diversa, o «%» nel testo o nell'unità → il perché in parole, e resta gialla.
   // null = si può sommare. Non si calcola niente da quantità e totale.
   var RE_PERCENTO = /[%‰％]|\bper\s?cento\b|\bpercent|\bprozent|\bpour\s?cent/i
-  function unitaScritta(u) { var t = String(u == null ? '' : u).trim(); return /[a-zà-ÿ]/i.test(t) ? t : '' }   // «», «-», «?», «1» = non scritta
-  function motivoUnitaTassa(t, sopra, elenco) {
+  var RE_MONETA = /(^|[^a-zà-ÿ])(chf|eur|euro|s?fr|frs|franchi|franco|franken|francs)(?![a-zà-ÿ])\.?/gi   // 25.11: la moneta non è un'unità
+  function unitaScritta(u) {   // «», «-», «?», «1», «CHF», «EUR», «Fr.» = non scritta
+    var t = String(u == null ? '' : u).trim()
+    return /[a-zà-ÿ]/i.test(t.replace(RE_MONETA, '$1')) ? t : ''
+  }
+  var RE_PARENTESI = /[()\[\]{}]/   // 25.11: «Stk (per 1000)», «kg (per consegna)»: unità non chiara
+  // Il perché che dipende SOLO dalla tassa (nessuna riga va bene: «➕ Somma la tassa» non si mostra). null = si guarda l'articolo.
+  function motivoTassa(t) {
     if (RE_PERCENTO.test([t.descrizione, t.tassa && t.tassa.descrizione, t.unita].join(' '))) return 'la tassa è in percento (%): non è un importo per unità'
-    var ut = unitaScritta(t.unita), ua = unitaScritta(sopra.unita)
+    if (RE_PERCENTO.test(String(t.nota || ''))) return 'percentuale trovata solo nella nota: controlla'
+    if (Number(t.rincaro)) return 'la riga della tassa ha un supplemento in percento (' + fmt(t.rincaro) + ' %): controlla'
+    if (Number(t.sconto1) || Number(t.sconto2)) return 'la riga della tassa ha uno sconto: controlla'
+    var imp = numero(t.tassa ? t.tassa.importo : null), netto = numero(t.netto)
+    if (imp > 0 && netto != null && Math.abs(imp - netto) > 0.0001) return 'l\'importo della tassa (' + fmt(imp, 4) + ') è diverso dal prezzo della sua riga (' + fmt(netto, 4) + '): controlla'
+    var ut = unitaScritta(t.unita)
     if (!ut) return 'manca l\'unità della tassa: non si sa se è per unità, a corpo o per consegna'
+    if (RE_PARENTESI.test(ut)) return 'l\'unità della tassa «' + ut + '» non è chiara'
+    return null
+  }
+  function motivoUnitaTassa(t, sopra, elenco) {
+    var no = motivoTassa(t)
+    if (no) return no
+    var ut = unitaScritta(t.unita), ua = unitaScritta(sopra.unita)
     if (!ua) return 'manca l\'unità dell\'articolo' + (sopra.descrizione ? ' «' + sopra.descrizione + '»' : '') + ': la tassa è per ' + ut
+    if (RE_PARENTESI.test(ua)) return 'l\'unità dell\'articolo «' + ua + '» non è chiara'
     if (ut.toLowerCase() === ua.toLowerCase() || stessaUnita(ut, ua, elenco)) return null
     return 'unità diverse (tassa per ' + ut + ', articolo per ' + ua + ')'
   }
@@ -423,7 +442,8 @@ var RFC = (function () {
     sopra.netto = nettoBase(sopra.listino, sopra.sconto1, sopra.sconto2, sopra.rincaro, sopra.extra)
     sopra.tasse = (sopra.tasse || []).concat([{ descrizione: t.tassa ? t.tassa.descrizione : t.descrizione, importo: importo, motivo: motivo || null }])
     sopra.info = (sopra.info || []).filter(function (x) { return !/^Tassa sommata:/.test(x) })
-    sopra.info.push('Tassa sommata: ' + testoTasse(sopra.netto, sopra.tasse, 1))
+    sopra.info.push('Tassa sommata: ' + testoTasse(sopra.netto, sopra.tasse, 1) +
+      (siglaUnita(t.unita, elenco) ? '' : ', per ' + unitaScritta(t.unita)))   // 25.11: unità che l'app non conosce ma scritta uguale: si vede
     // il netto del fornitore si controlla di nuovo con la tassa dentro
     sopra.avvisi = (sopra.avvisi || []).filter(function (x) { return !/^Il netto del fornitore non torna/.test(x) })
     sopra.netto_non_torna = false
@@ -553,7 +573,7 @@ var RFC = (function () {
     descrizioneNorm: descrizioneNorm, nomeNorm: nomeNorm,
     codiceValido: codiceValido, perchéCodiceNonValido: perchéCodiceNonValido, proponiCodice: proponiCodice,
     siglaUnita: siglaUnita, stessaUnita: stessaUnita, proponiFattore: proponiFattore, preparaRighe: preparaRighe,
-    eTassa: eTassa, nomeTassa: nomeTassa, motivoUnitaTassa: motivoUnitaTassa, sommaTassa: sommaTassa, applicaTasse: applicaTasse, testoTasse: testoTasse,
+    eTassa: eTassa, nomeTassa: nomeTassa, motivoTassa: motivoTassa, motivoUnitaTassa: motivoUnitaTassa, sommaTassa: sommaTassa, applicaTasse: applicaTasse, testoTasse: testoTasse,
     PASSO_CHF_DI_BASE: PASSO_CHF_DI_BASE, perEccesso: perEccesso, nettoChf: nettoChf,
     fmt: fmt, fmtPct: fmtPct, fmtData: fmtData, timbro: timbro, oggiISO: oggiISO, dataISO: dataISO
   }

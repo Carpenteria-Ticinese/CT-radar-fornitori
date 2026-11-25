@@ -930,7 +930,7 @@ function disegnaRigheImport() {
       // controllo separato 24.11: stessa regola della somma da sola: unità diversa, che manca, o % → NON si somma, si dice, resta gialla
       var no = RFC.motivoUnitaTassa(t, dest, RF.unita)
       if (no) {
-        html(box.querySelector('[data-tassa-err="' + t.i + '"]'), banner('err', esc('Tassa NON sommata: ' + no + '. Resta gialla: scegli un\'altra riga, oppure lasciala così e controlla il documento.')))
+        html(box.querySelector('[data-tassa-err="' + t.i + '"]'), banner('err', esc('Tassa NON sommata: ' + no + '. Resta gialla. ' + stradaTassa(no, 'importa'))))
         return toast('Tassa NON sommata: ' + no)
       }
       // Fable 23.11: la riga della tassa si toglie SOLO se la tassa è davvero sommata (sommaTassa dice no se l'importo non è > 0)
@@ -1083,9 +1083,18 @@ function bloccoTassaImport(r) {
     (prop ? '<br><span class="piccolo">Riga sopra nell\'offerta: ' + esc(prop.descrizione) + ' (solo una proposta: mai scelta da sola)</span>' : '')
   if (tasseNonLette()) return testa + '<br><span class="piccolo">Le tasse non si leggono: prima «🔄 Riprova» in cima, poi si sceglie.</span></div>'
   if (!RF.titolare) return testa + '<br><span class="piccolo">La sceglie il titolare. Se la salvi così resta un prezzo a parte, giallo «tassa da assegnare».</span></div>'
+  // 25.11: se nessuna riga può andare bene (manca l'unità…) niente tasto «Somma»: la strada vera è scritta
+  function manca(x) { var no = RFC.motivoUnitaTassa(r, x, RF.unita); return /^manca l'unità dell'articolo/.test(no || '') ? no : null }
+  var maiSomma = RFC.motivoTassa(r), senzaUnita = altre.filter(manca)
+  if (!maiSomma && altre.length && senzaUnita.length === altre.length) maiSomma = manca(altre[0])
+  if (maiSomma) {
+    return testa + '<br><span class="piccolo">' + esc('Non si può sommare: ' + maiSomma + '. ' + stradaTassa(maiSomma, 'importa')) + '</span>' +
+      '<div class="gruppo-btn" style="margin-top:6px"><button type="button" class="btn" data-tassa-no="' + r.i + '">🚫 Non è una tassa</button></div></div>'
+  }
   return testa + '<div class="griglia" style="margin-top:6px"><div><label for="tx-' + r.i + '">Somma la tassa a</label>' +
     '<select id="tx-' + r.i + '" data-tassa-scelta="' + r.i + '"><option value="">— scegli la riga —</option>' +
-    altre.map(function (x) { return '<option value="' + x.i + '">' + esc((x.codice ? x.codice + ' · ' : '') + x.descrizione + ' (per ' + (x.unita || '?') + ')') + '</option>' }).join('') + '</select></div></div>' +
+    altre.map(function (x) { return '<option value="' + x.i + '"' + (manca(x) ? ' disabled' : '') + '>' + esc((x.codice ? x.codice + ' · ' : '') + x.descrizione + ' (per ' + (x.unita || '?') + ')') + '</option>' }).join('') + '</select></div></div>' +
+    (senzaUnita.length ? '<span class="piccolo">' + esc('Le righe spente: ' + manca(senzaUnita[0]) + '. ' + stradaTassa(manca(senzaUnita[0]), 'importa')) + '</span>' : '') +
     '<div class="gruppo-btn" style="margin-top:6px"><button type="button" class="btn btn-primario" data-tassa-somma="' + r.i + '">➕ Somma la tassa</button>' +
     '<button type="button" class="btn" data-tassa-no="' + r.i + '">🚫 Non è una tassa</button></div><div data-tassa-err="' + r.i + '"></div></div>'
 }

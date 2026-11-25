@@ -121,6 +121,50 @@ function bannerArticoloTassa(art) {
     (x.assegnato_iniziali ? ' <span class="piccolo dim">' + esc(RFC.timbro(x.assegnato_iniziali, x.assegnato_il)) + '</span>' : ''))
 }
 
+// La strada a schermo quando «➕ Somma la tassa» non si può (25.11.2026). no = il perché di RFC.motivoUnitaTassa; dove = 'scheda' | 'importa'.
+function stradaTassa(no, dove) {
+  var salva = dove === 'importa' ? '«✔️ Conferma» le due righe e «💾 Salva». ' : ''
+  if (/^manca l'unità dell'articolo/.test(no)) {
+    return 'Strada: ' + salva + 'Apri l\'articolo → «✏️ Cambia prezzo» → scrivi «Unità del fornitore» → «💾 Salva il prezzo nuovo». ' +
+      'Poi nella scheda della tassa: «🧾 Assegna la tassa» → «➕ Somma la tassa».'
+  }
+  if (/^manca l'unità della tassa/.test(no)) {
+    return 'Strada: ' + salva + 'Se la tassa è per unità: apri l\'articolo → «✏️ Cambia prezzo» → scrivi la tassa in «Extra per unità» → «💾 Salva il prezzo nuovo». ' +
+      'Poi nella scheda della tassa: «🧾 Assegna la tassa» → «✅ È già dentro». Se è a corpo o per consegna: lasciala gialla.'
+  }
+  if (/^unità diverse/.test(no)) return 'Scegli ' + (dove === 'importa' ? 'un\'altra riga' : 'un altro articolo') + ', oppure lasciala così e controlla il documento.'
+  return 'Controlla il documento. Se sai quanto è per unità: apri l\'articolo → «✏️ Cambia prezzo» → scrivila in «Extra per unità». La riga della tassa resta gialla.'
+}
+
+// La riga della tassa in rf_prezzi (la stessa che guarda rf_assegna_tassa): vale anche se il suo prezzo non è più fra gli attuali (25.11.2026).
+// Si seguono solo le versioni fatte con «✏️ Cambia prezzo» (nota «Cambiato: …»): una riga nuova da un'altra offerta è un'altra tassa.
+// La nota è quella del documento: il motivo scritto dalla persona non conta. Ritorna { riga } oppure { errore } (mai «manca l'unità» per un errore).
+async function leggiRigaTassa(x) {
+  var riga = { descrizione: x.descrizione, unita: null, tassa: { descrizione: x.descrizione, importo: Number(x.importo) } }
+  var id = x.tassa_prezzo_id, primo = true, visti = {}
+  while (id && !visti[id]) {
+    visti[id] = true
+    var q = await leggiUnPrezzo(id)
+    if (q.errore) return q
+    var p = q.p
+    if (!primo && !/^Cambiato: /.test(p.nota || '')) break
+    if (primo) riga.nota = p.nota
+    if (primo || String(p.unita_fornitore || '').trim()) riga.unita = p.unita_fornitore
+    riga.sconto1 = p.sconto1; riga.sconto2 = p.sconto2; riga.rincaro = p.rincaro; riga.netto = p.netto_base
+    primo = false; id = p.sostituito_da
+  }
+  return { riga: riga }
+}
+async function leggiUnPrezzo(id) {
+  var q
+  try {
+    q = await conRiprova(function () { return sb.from('rf_prezzi').select('id,unita_fornitore,sconto1,sconto2,rincaro,netto_base,nota,sostituito_da').eq('id', id) })
+  } catch (e) { q = { error: e } }
+  if (q.error) return { errore: spiegaErrore(q.error) }
+  if (!q.data || q.data.length !== 1) return { errore: 'zero righe lette, non può essere: esci e rientra.' }
+  return { p: q.data[0] }
+}
+
 // Finestra del titolare: a quale articolo va la tassa. Mai una scelta già fatta: la proposta (la riga sopra) è solo scritta.
 async function finestraAssegnaTassa(art, dopo) {
   var x = RF.tasse.daAssegnarePerArticolo[art.id]
@@ -131,8 +175,10 @@ async function finestraAssegnaTassa(art, dopo) {
       .eq('fornitore_id', x.fornitore_id).order('codice')
   })
   if (q.error) return avvisa('err', esc('Prezzi del fornitore non letti: ' + spiegaErrore(q.error)))
-  var rigaTassa = (q.data || []).filter(function (p) { return p.id === x.tassa_prezzo_id })[0] || null   // la sua unità: si somma solo alla stessa
-  var tutti = (q.data || []).filter(function (p) { return p.id !== x.tassa_prezzo_id && !RF.tasse.perTassaPrezzo[p.id] })
+  var lt = await leggiRigaTassa(x)   // la sua unità: si somma solo alla stessa
+  if (lt.errore) return avvisa('err', esc('Riga della tassa non letta: ' + lt.errore))
+  var rigaTassa = lt.riga, maiSomma = RFC.motivoTassa(rigaTassa)   // maiSomma: nessun articolo va bene → niente tasto «Somma»
+  var tutti = (q.data || []).filter(function (p) { return p.id !== x.tassa_prezzo_id && !(x.tassa_articolo_id && p.articolo_id === x.tassa_articolo_id) && !RF.tasse.perTassaPrezzo[p.id] })
   if (!tutti.length) return avvisa('err', 'Nessun prezzo di questo fornitore letto: non può essere zero. Esci e rientra.')
   var stessoDoc = tutti.filter(function (p) { return x.documento_id && p.documento_id === x.documento_id })
   var altri = tutti.filter(function (p) { return stessoDoc.indexOf(p) < 0 })
@@ -145,9 +191,10 @@ async function finestraAssegnaTassa(art, dopo) {
   }
   apriFinestra({
     titolo: '🧾 A quale articolo va la tassa?', larga: true,
-    html: '<p><strong>' + esc(x.descrizione) + ' ' + RFC.fmt(x.importo, 4) + ' CHF</strong> per ' + esc((rigaTassa && rigaTassa.unita_fornitore) || '? (unità non scritta)') + ' (unità del fornitore).</p>' +
+    html: '<p><strong>' + esc(x.descrizione) + ' ' + RFC.fmt(x.importo, 4) + ' CHF</strong> per ' + esc(rigaTassa.unita || '? (unità non scritta)') + ' (unità del fornitore).</p>' +
       (x.motivo ? '<p class="aiuto">Perché è gialla: ' + esc(x.motivo) + '.</p>' : '') +
-      '<p class="aiuto">«➕ Somma» = prezzo nuovo dell\'articolo con la tassa dentro (il prezzo di prima resta nello storico). «✅ È già dentro» = il prezzo ha già la tassa. ' +
+      (maiSomma ? banner('warn', '🟡 ' + esc('Non si può sommare: ' + maiSomma + '. ' + stradaTassa(maiSomma, 'scheda'))) : '') +
+      '<p class="aiuto">' + (maiSomma ? '' : '«➕ Somma» = prezzo nuovo dell\'articolo con la tassa dentro (il prezzo di prima resta nello storico). ') + '«✅ È già dentro» = il prezzo ha già la tassa. ' +
       'Preventivi prende il prezzo con la tassa solo nelle offerte nuove, dopo «Leggi i prezzi da Materiali» → «Conferma».</p>' +
       (stessoDoc.length ? '<h3>Nella stessa offerta</h3>' + stessoDoc.map(riga).join('') : '') +
       (altri.length ? '<details' + (stessoDoc.length ? '' : ' open') + '><summary>Altri prezzi dello stesso fornitore (' + altri.length + ')</summary>' + altri.map(riga).join('') + '</details>' : '') +
@@ -155,9 +202,8 @@ async function finestraAssegnaTassa(art, dopo) {
     pulsanti: [
       { testo: 'Annulla', sinistra: true, azione: function (f) { f.chiudi() } },
       { testo: '🚫 Non è una tassa', azione: function (f) { esegui(f, 'non_tassa') } },
-      { testo: '✅ È già dentro', azione: function (f) { esegui(f, 'dentro') } },
-      { testo: '➕ Somma la tassa', classe: 'btn-primario', azione: function (f) { esegui(f, 'somma') } }
-    ]
+      { testo: '✅ È già dentro', azione: function (f) { esegui(f, 'dentro') } }
+    ].concat(maiSomma ? [] : [{ testo: '➕ Somma la tassa', classe: 'btn-primario', azione: function (f) { esegui(f, 'somma') } }])
   })
   // l'errore è in fondo all'elenco: si porta a vista (sul telefono l'elenco è lungo)
   function errore(testo) {
@@ -170,9 +216,8 @@ async function finestraAssegnaTassa(art, dopo) {
     if (modo === 'somma') {
       // la stessa regola dell'import (il database, rf_assegna_tassa, rifiuta le unità diverse ma non quelle che mancano né le %)
       var dest = tutti.filter(function (p) { return p.id === sc.value })[0] || {}
-      var no = RFC.motivoUnitaTassa({ descrizione: x.descrizione, unita: rigaTassa && rigaTassa.unita_fornitore },
-                                    { descrizione: dest.descrizione_fornitore || dest.descrizione, unita: dest.unita_fornitore }, RF.unita)
-      if (no) return errore(esc('Tassa NON sommata: ' + no + '. Resta gialla: scegli un altro articolo, oppure chiudi e controlla il documento.'))
+      var no = RFC.motivoUnitaTassa(rigaTassa, { descrizione: dest.descrizione_fornitore || dest.descrizione, unita: dest.unita_fornitore }, RF.unita)
+      if (no) return errore(esc('Tassa NON sommata: ' + no + '. Resta gialla. ' + stradaTassa(no, 'scheda')))
     }
     if (modo === 'non_tassa' && !(await conferma('Non è una tassa', 'La riga resta un articolo con il suo prezzo, come tutti gli altri. Va bene?', '🚫 Non è una tassa'))) return
     if (!(await sessioneValida())) return
