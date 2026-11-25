@@ -234,6 +234,8 @@ async function finestraAssegnaTassa(art, dopo) {
       // la stessa regola dell'import (il database, rf_assegna_tassa, rifiuta le unità diverse ma non quelle che mancano né le %)
       return errore(esc('Tassa NON sommata: ' + no + '. Resta gialla. ' + stradaTassa(no, 'scheda')))
     }
+    // la tassa può essere già nel prezzo (gialla vecchia ancora attiva, offerta nuova che l'ha sommata da sola): si chiede prima (controllo 25.11)
+    if (modo === 'somma' && Number(dest.extra) > 0 && !(await conferma('Tassa forse già dentro', 'Il prezzo ha già un extra di ' + RFC.fmt(dest.extra, 4) + '. Se la tassa è già lì premi Annulla, poi «✅ È già dentro». Sommarla lo stesso?', 'Somma lo stesso'))) return
     if (modo === 'non_tassa' && !(await conferma('Non è una tassa', 'La riga resta un articolo con il suo prezzo, come tutti gli altri. Va bene?', '🚫 Non è una tassa'))) return
     if (!(await sessioneValida())) return
     var r = await sb.rpc('rf_assegna_tassa', { p_tassa: x.id, p_modo: modo, p_prezzo: sc ? sc.value : null })
