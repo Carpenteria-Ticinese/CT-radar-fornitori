@@ -300,7 +300,7 @@ function leggiSchedaRichiesta(righe, iTit) {
   }).filter(function (r) { return r.listino != null || r.netto_dichiarato != null })
   IMP.schedaRichiesta = true
   IMP.letto = { nessun_prezzo: !righeAI.length, testata: { fornitore: testa.fornitore || null, numero: testa.numero || null,
-                data: testa.data || RFC.oggiISO(), valido_fino: null, valuta: null, condizioni: null, tipo: 'offerta', partita_iva: null },
+                data: testa.data || null, valido_fino: null, valuta: null, condizioni: null, tipo: 'offerta', partita_iva: null },   // v8.1 giro 3: senza data → avviso e domanda (MAH-03), mai oggi in silenzio
                 righe: righeAI, pagine_ignorate: null }
   IMP.descrizione = 'Scheda di richiesta compilata (' + righeAI.length + ' righe): abbinamento per «Codice CT», senza AI'
   dopoLettura()
@@ -597,7 +597,7 @@ function sceltaFornitore() {
   v.innerHTML = intestazioneImport(3) + '<div id="i-tasse"></div>' +
     '<div class="scheda"><h2>🏭 Fornitore</h2>' +
       '<p>Nel documento: <strong>' + esc(t.fornitore || '(non scritto)') + '</strong>' + (t.partita_iva ? ' · ' + esc(t.partita_iva) : '') +
-        (t.numero ? ' · n° <strong>' + esc(t.numero) + '</strong>' : '') + (t.data ? ' · del ' + RFC.fmtData(t.data) : '') + '</p>' +
+        (t.numero ? ' · n° <strong>' + esc(t.numero) + '</strong>' : '') + (t.data ? ' · del ' + esc(dataQuattro(RFC.dataISO(t.data) || t.data)) : '') + '</p>' +
       '<label for="i-forn">Fornitore in Rubrica</label><select id="i-forn">' + opzioniFornitori(IMP.contattoId, true) + '</select>' +
       (IMP.contattoId ? '' : banner('warn', 'Non trovo questo fornitore nella Rubrica. Crealo lì (categoria «Fornitori»), poi premi «🔄 Ricarica fornitori».')) +
       '<div class="gruppo-btn" style="margin-top:10px">' +
@@ -677,7 +677,9 @@ async function preparaAbbinamento() {
   var t = IMP.letto.testata || {}
   var q = await Promise.all([
     sb.from('rf_abbinamenti').select('*').eq('fornitore_id', IMP.fornitoreId),
-    sb.from('rf_v_prezzi_attuali').select('*').eq('fornitore_id', IMP.fornitoreId),
+    // v8.1 giro 3: a pagine (il server ne dà al massimo 1000 per volta): un fornitore grande non perde prezzi, avvisi e variazioni
+    leggiAPagine(function () { return sb.from('rf_v_prezzi_attuali').select('*').eq('fornitore_id', IMP.fornitoreId).order('id') })
+      .then(function (x) { return { data: x } }, function (e) { return { error: e } }),
     t.numero ? sb.from('rf_documenti').select('id,numero,versione,data_documento,creato_il,creato_iniziali').eq('fornitore_id', IMP.fornitoreId).eq('numero', t.numero).order('versione', { ascending: false }).limit(1)
              : Promise.resolve({ data: [] })
   ])
@@ -885,25 +887,52 @@ function righePiuVecchie(righe, d) {
     if (!r.articoloId || r.ignorata || !d) return
     var piuNuovi = (IMP.prezziAttivi[r.articoloId] || []).filter(function (p) {
       return !!p.variante === !!r.variante && p.data_prezzo && String(p.data_prezzo).slice(0, 10) > d
-    }).map(function (p) { return String(p.data_prezzo).slice(0, 10) }).sort()
-    if (piuNuovi.length) fuori.push({ r: r, data: piuNuovi[piuNuovi.length - 1] })
+    }).sort(function (a, b) { return String(a.data_prezzo) < String(b.data_prezzo) ? -1 : 1 })
+    var p = piuNuovi[piuNuovi.length - 1]
+    if (p) fuori.push({ r: r, data: String(p.data_prezzo).slice(0, 10), doc: p.documento_id || null })
   })
   return fuori
+}
+// v8.1 giro 3 (A, controllo separato nuovo 27.11): con «Nuova versione: sostituisce la precedente», rf_salva_import (RF_31)
+// PRIMA inserisce il prezzo nuovo (il trigger lo mette «sostituito», c'è un prezzo più nuovo) e POI rf_chiudi_documento
+// (03_SCHEMA_RADAR) chiude TUTTI i prezzi ancora attivi della versione vecchia: anche quello più nuovo. Per l'articolo
+// non resta NESSUN prezzo di questo fornitore. Queste righe sono «sparite»: il Salva si ferma (uscita che toglie prezzi:
+// blocco ammesso dal Direttore 27.11) finché non si corregge la data o si toglie «Nuova versione».
+// Proposta per il database (mai eseguita): sql\proposte\RF_36_proposta_nuova_versione.sql. Se si applica, questo blocco va tolto.
+function divideSpariscono(l) {
+  var id = IMP.sostituisce && IMP.precedente ? IMP.precedente.id : null
+  return { spariscono: l.filter(function (x) { return id && x.doc === id }), restano: l.filter(function (x) { return !id || x.doc !== id }) }
 }
 function testoPiuVecchie(l) {
   return l.map(function (x) { return esc(nomeRigaImport(x.r)) + ': c\'è già un prezzo del <strong>' + esc(dataQuattro(x.data)) + '</strong>' }).join('<br>')
 }
-function avvisoDataImport() {
+function testoSpariscono(l, d, conTasto) {
+  return '⛔ <strong>Non salvo: ' + (l.length === 1 ? 'un articolo resterebbe' : l.length + ' articoli resterebbero') + ' SENZA prezzo di questo fornitore.</strong><br>' +
+    'Con la nuova versione il prezzo della versione precedente sparisce, e quello nuovo (data ' + esc(dataQuattro(d)) + ', più vecchia) resta «sostituito»:<br>' +
+    l.map(function (x) { return esc(nomeRigaImport(x.r)) + ': sparisce il prezzo del <strong>' + esc(dataQuattro(x.data)) + '</strong>' }).join('<br>') +
+    '<br>Correggi la data in «📅 Data del documento», oppure salva come documento a parte (il prezzo della versione precedente resta)' +
+    (conTasto ? ':<div class="gruppo-btn" style="margin-top:6px"><button type="button" class="btn" data-azione="non-versione">🔁 Non è una nuova versione</button></div>' : '.')
+}
+// v8.1 giro 3 (C): «valido fino» che non esiste (31.04) = come se mancasse, con avviso (come R1). Il database lo rifiuterebbe.
+function validoFinoImport() { var d = RFC.dataISO((IMP.letto && IMP.letto.testata || {}).valido_fino) || ''; return dataEsiste(d) ? d : null }
+function avvisoValidoFino() {
+  var d = RFC.dataISO((IMP.letto && IMP.letto.testata || {}).valido_fino) || ''
+  return d && !dataEsiste(d) ? banner('warn', '⚠️ <strong>La data «valido fino» letta nel documento (' + esc(dataQuattro(d)) + ') non esiste.</strong> ' +
+    'Non la salvo: i prezzi restano senza scadenza. Controlla il documento.') : ''
+}
+function avvisoDataImport() { return avvisoDataDoc() + avvisoValidoFino() }
+function avvisoDataDoc() {
   var d = dataDocImport()
   if (!d && dataLettaNonEsiste()) return banner('warn', '⚠️ <strong>La data letta nel documento (' + esc(dataQuattro(RFC.dataISO(IMP.dataDoc))) + ') non esiste.</strong> ' +
     'Scrivi quella giusta in «📅 Data del documento». Se salvi senza, i prezzi prendono la data di OGGI e diventano i più recenti di questo fornitore, anche se il listino è vecchio.')
   if (!d) return banner('warn', '⚠️ <strong>Il documento non ha una data</strong> (non l\'ho trovata). Scrivila in «📅 Data del documento». ' +
     'Se salvi senza, i prezzi prendono la data di OGGI e diventano i più recenti di questo fornitore, anche se il listino è vecchio.')
-  if (dataFutura(d)) return banner('warn', '⚠️ <strong>La data ' + esc(RFC.fmtData(d)) + ' è nel futuro.</strong> Se salvi così, questi prezzi diventano SUBITO quelli usati ' +
-    'nelle offerte, e i prezzi che arrivano dopo con una data più vecchia NON li sostituiscono. Controlla la data del documento.')
-  var vecchie = righePiuVecchie(IMP.righe, d)
+  if (dataFutura(d)) return banner('warn', '⚠️ <strong>La data ' + esc(dataQuattro(d)) + ' è nel futuro.</strong> Se salvi così, questi prezzi diventano SUBITO quelli usati ' +
+    'nelle offerte, e i prezzi che arrivano dopo con una data più vecchia NON li sostituiscono. Controlla la data del documento.')   // giro 3 (B): anno a 4 cifre
+  var parti = divideSpariscono(righePiuVecchie(IMP.righe, d)), vecchie = parti.restano
   return (dataMoltoVecchia(d) ? banner('warn', '⚠️ <strong>La data ' + esc(dataQuattro(d)) + ' è di più di un anno fa.</strong> Controlla l\'anno. ' +
       'Se il listino è davvero così vecchio, i suoi prezzi sono già vecchi.') : '') +
+    (parti.spariscono.length ? banner('err', testoSpariscono(parti.spariscono, d, true)) : '') +
     (vecchie.length ? banner('warn', '⚠️ <strong>' + (vecchie.length === 1 ? 'Una riga ha' : vecchie.length + ' righe hanno') + ' già un prezzo più nuovo di questo fornitore.</strong> ' +
       'Con la data ' + esc(dataQuattro(d)) + ' il prezzo di questo documento entra come «sostituito» e NON viene usato nelle offerte:<br>' + testoPiuVecchie(vecchie)) : '')
 }
@@ -918,8 +947,8 @@ function passoConferma() {
   v.innerHTML = intestazioneImport(3) + '<div id="i-tasse"></div>' +
     '<div class="scheda">' +
       '<div class="intestazione"><h2>🏭 ' + esc(IMP.fornitore.nome) + '</h2></div>' +
-      '<p>' + esc([t.tipo, t.numero ? 'n° ' + t.numero : '', t.data ? 'del ' + RFC.fmtData(t.data) : '',
-                   t.valido_fino ? 'valida fino al ' + RFC.fmtData(t.valido_fino) : ''].filter(Boolean).join(' · ')) +
+      '<p>' + esc([t.tipo, t.numero ? 'n° ' + t.numero : '', dataDocImport() ? 'del ' + dataQuattro(dataDocImport()) : '',   // v8.1 giro 3: anno a 4 cifre
+                   validoFinoImport() ? 'valida fino al ' + dataQuattro(validoFinoImport()) : ''].filter(Boolean).join(' · ')) +
         ' · valuta <strong>' + esc(valutaImport()) + '</strong>' +
         (IMP.sostituisce ? ' · ' + tag('info', '🔁', 'Nuova versione: sostituisce la n° ' + IMP.precedente.numero + ' v' + IMP.precedente.versione) : '') + '</p>' +
       (t.condizioni ? '<p class="dim">' + esc(t.condizioni) + '</p>' : '') +
@@ -946,6 +975,11 @@ function passoConferma() {
   mostraTasseImport()
   el('i-tipo-nuovi').addEventListener('change', function () { IMP.tipoNuovi = this.value })
   el('i-data').addEventListener('change', function () { IMP.dataDoc = this.value || ''; html('i-data-avviso', avvisoDataImport()) })
+  // v8.1 giro 3 (A): «🔁 Non è una nuova versione» nell'avviso → si salva come documento a parte (come «Annulla» alla domanda iniziale)
+  el('i-data-avviso').addEventListener('click', function (e) {
+    if (!e.target.closest('[data-azione="non-versione"]')) return
+    IMP.sostituisce = false; passoConferma()
+  })
   el('i-filtro').addEventListener('change', function () { IMP.filtro = this.value; disegnaRigheImport() })
   el('i-annulla').addEventListener('click', annullaImport)
   el('i-tutte').addEventListener('click', function () {
@@ -1130,17 +1164,29 @@ async function salvaImport() {
   if (!dataScelta && !(await conferma('Manca la data del documento', (dataLettaNonEsiste()
       ? 'La data letta nel documento (' + esc(dataQuattro(RFC.dataISO(IMP.dataDoc))) + ') non esiste.'   // v8.1 giro 2 (R1)
       : 'Il documento non ha una data.') + ' Se salvi, i prezzi prendono la data di OGGI (' +
-      esc(RFC.fmtData(RFC.oggiISO())) + ') e diventano i più recenti di questo fornitore, anche se il listino è vecchio.<br>Per scriverla: «Annulla», poi «📅 Data del documento».',
+      esc(dataQuattro(RFC.oggiISO())) + ') e diventano i più recenti di questo fornitore, anche se il listino è vecchio.<br>Per scriverla: «Annulla», poi «📅 Data del documento».',
       'Salva con la data di oggi'))) return
-  if (dataFutura(dataScelta) && !(await conferma('Data nel futuro', 'La data del documento è il ' + esc(RFC.fmtData(dataScelta)) + ', nel futuro. Se salvi così, questi prezzi ' +
+  if (dataFutura(dataScelta) && !(await conferma('Data nel futuro', 'La data del documento è il ' + esc(dataQuattro(dataScelta)) + ', nel futuro. Se salvi così, questi prezzi ' +
       'diventano SUBITO quelli usati nelle offerte, e i prezzi che arrivano dopo con una data più vecchia NON li sostituiscono.<br>Per cambiarla: «Annulla», poi «📅 Data del documento».',
-      'Salva con il ' + esc(RFC.fmtData(dataScelta))))) return
+      'Salva con il ' + esc(dataQuattro(dataScelta))))) return
   // v8.1 giro 2 (R2): data di più di un anno fa (anno scritto male?) → si dice, con l'anno a 4 cifre
   if (dataMoltoVecchia(dataScelta) && !(await conferma('Data molto vecchia', 'La data del documento è il <strong>' + esc(dataQuattro(dataScelta)) +
       '</strong>, più di un anno fa. Controlla l\'anno.<br>Per cambiarla: «Annulla», poi «📅 Data del documento».',
       'Salva con il ' + esc(dataQuattro(dataScelta))))) return
   // v8.1 giro 2 (R2): prezzo più vecchio di quello che c'è già → il database lo mette SUBITO «sostituito»: si dice quali righe
-  var piuVecchie = righePiuVecchie(conf, dataScelta || RFC.oggiISO())
+  var parti = divideSpariscono(righePiuVecchie(conf, dataScelta || RFC.oggiISO())), piuVecchie = parti.restano
+  // v8.1 giro 3 (A): nuova versione con data più vecchia del prezzo della versione precedente → l'articolo resterebbe senza
+  // prezzo di questo fornitore. Non si salva: si dice la verità e si sceglie (data giusta, o documento a parte).
+  if (parti.spariscono.length) {
+    apriFinestra({
+      titolo: 'C\'è già un prezzo più nuovo: non salvo', html: '<p>' + testoSpariscono(parti.spariscono, dataScelta || RFC.oggiISO(), false) + '</p>',
+      pulsanti: [
+        { testo: '🔁 Non è una nuova versione', sinistra: true, azione: function (f) { f.chiudi(); IMP.sostituisce = false; passoConferma() } },
+        { testo: '📅 Correggo la data', classe: 'btn-primario', azione: function (f) { f.chiudi(); var c = el('i-data'); if (c) c.focus() } }
+      ]
+    })
+    return
+  }
   if (piuVecchie.length && !(await conferma('C\'è già un prezzo più nuovo', 'Con la data ' + esc(dataQuattro(dataScelta || RFC.oggiISO())) + ' ' +
       (piuVecchie.length === 1 ? 'questo prezzo entra' : 'questi ' + piuVecchie.length + ' prezzi entrano') + ' come «sostituito» e NON ' +
       (piuVecchie.length === 1 ? 'viene usato' : 'vengono usati') + ' nelle offerte: resta il prezzo più nuovo che c\'è già.<br>' + testoPiuVecchie(piuVecchie) +
@@ -1168,7 +1214,7 @@ async function salvaImport() {
     documento: {
       fornitore_id: IMP.fornitoreId,
       tipo: IMP.schedaRichiesta ? 'scheda_richiesta' : (t.tipo === 'listino' ? 'listino' : t.tipo === 'altro' ? 'altro' : 'offerta'),
-      numero: t.numero || null, data_documento: dataPrezzo, valido_fino: RFC.dataISO(t.valido_fino),
+      numero: t.numero || null, data_documento: dataPrezzo, valido_fino: validoFinoImport(),   // v8.1 giro 3 (C)
       versione: IMP.sostituisce ? (IMP.precedente.versione || 1) + 1 : 1,
       sostituisce_id: IMP.sostituisce ? IMP.precedente.id : null,
       percorso: percorso, nome_file: IMP.file ? IMP.file.name : null, mime: IMP.file ? IMP.file.type : 'text/plain',
@@ -1181,7 +1227,7 @@ async function salvaImport() {
         articolo_id: x.articoloId, codice_fornitore: x.codice, descrizione_fornitore: x.descrizione, marca: x.marca,
         unita_fornitore: x.unita, fattore: x.fattore, quantita_offerta: x.quantita, listino: x.listino,
         sconto1: x.sconto1, sconto2: x.sconto2, rincaro: x.rincaro, extra: x.extra, sconto_noto: x.sconto_noto,
-        netto_dichiarato: x.netto_dichiarato, valuta: val, data_prezzo: dataPrezzo, valido_fino: RFC.dataISO(t.valido_fino),
+        netto_dichiarato: x.netto_dichiarato, valuta: val, data_prezzo: dataPrezzo, valido_fino: validoFinoImport(),
         variante: x.variante, nota: x.nota,
         // v8.0 (RF_31): tasse dentro l'extra di questo prezzo; riga di tassa non assegnata (resta gialla)
         tasse: RF.tasse && RF.tasse.attive && x.tasse && x.tasse.length ? x.tasse : undefined,
