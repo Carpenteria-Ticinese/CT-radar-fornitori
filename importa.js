@@ -810,7 +810,51 @@ var STATI = {
   uguale: ['', '＝', 'Uguale'], da_abbinare: ['err', '❓', 'Da abbinare'], ignora: ['', '🚫', 'Ignora']
 }
 function confermabileInBlocco(r) {
-  return r.sicura && (r.fonte === 'memoria (codice)' || r.fonte === 'Codice CT') && r.articoloId && !r.ignorata && r.fattore && !r.avvisiRiga.length
+  return r.sicura && (r.fonte === 'memoria (codice)' || r.fonte === 'Codice CT') && r.articoloId && !r.ignorata && r.fattore && !r.avvisiRiga.length &&
+    !doppiaDi(r)   // v8.1 (MAH-02): una riga doppia si decide a mano, mai con «Conferma tutte»
+}
+
+// v8.1 (MAH-02, controllo generale 26.11): RIGHE DOPPIE = due righe dello stesso documento sullo stesso articolo,
+// con la stessa variante sì/no. Nel database (rf_t_prezzo_dopo, 03_SCHEMA_RADAR) ne resta attivo UN prezzo solo:
+// prima si diceva «Salvati 2 prezzi» e uno spariva in silenzio. Ora: avviso sulle righe, «⭐ Tieni questa», e al Salva
+// la scelta detta in chiaro. Avviso, non blocco.
+function chiaveDoppia(r) { return r.articoloId + '|' + (r.variante ? 'variante' : 'base') }
+function righeDoppie(soloConfermate) {
+  var g = {}, ordine = []
+  IMP.righe.forEach(function (r) {
+    if (!r.articoloId || r.ignorata || (soloConfermate && !r.confermata)) return
+    var k = chiaveDoppia(r)
+    if (!g[k]) { g[k] = []; ordine.push(k) }
+    g[k].push(r)
+  })
+  return ordine.map(function (k) { return g[k] }).filter(function (x) { return x.length > 1 })
+}
+function doppiaDi(r) {
+  if (!r.articoloId || r.ignorata) return null
+  var k = chiaveDoppia(r)
+  var altre = IMP.righe.filter(function (x) { return x !== r && x.articoloId && !x.ignorata && chiaveDoppia(x) === k })
+  return altre.length ? altre : null
+}
+function nomeRigaImport(r) {
+  return (r.codice ? r.codice + ' · ' : '') + (r.descrizione || '') + ' (' + (r.nuovoUnita != null ? RFC.fmt(r.nuovoUnita) : RFC.fmt(r.netto)) + ' ' + valutaImport() + ')'
+}
+
+// v8.1 (MAH-03 / MAH-04, controllo generale 26.11): la data del documento è la data dei prezzi.
+// Manca → prima diventava OGGI in silenzio (il prezzo vecchio passava per il più recente). Nel futuro → il prezzo
+// diventava subito quello usato e i prezzi veri arrivati dopo (data più vecchia) entravano «sostituiti».
+// Ora: campo «📅 Data del documento» al passo 3, avviso sotto, e al Salva la scelta detta in chiaro. Avvisi, non blocchi.
+function dataDocImport() {
+  if (IMP.dataDoc === undefined) IMP.dataDoc = RFC.dataISO((IMP.letto && IMP.letto.testata || {}).data) || ''
+  return RFC.dataISO(IMP.dataDoc) || ''
+}
+function dataFutura(d) { return !!d && d > RFC.oggiISO() }
+function avvisoDataImport() {
+  var d = dataDocImport()
+  if (!d) return banner('warn', '⚠️ <strong>Il documento non ha una data</strong> (non l\'ho trovata). Scrivila in «📅 Data del documento». ' +
+    'Se salvi senza, i prezzi prendono la data di OGGI e diventano i più recenti di questo fornitore, anche se il listino è vecchio.')
+  if (dataFutura(d)) return banner('warn', '⚠️ <strong>La data ' + esc(RFC.fmtData(d)) + ' è nel futuro.</strong> Se salvi così, questi prezzi diventano SUBITO quelli usati ' +
+    'nelle offerte, e i prezzi che arrivano dopo con una data più vecchia NON li sostituiscono. Controlla la data del documento.')
+  return ''
 }
 
 // ═════════════════════════════════════════════════════════════════════════════
@@ -830,8 +874,10 @@ function passoConferma() {
       (t.condizioni ? '<p class="dim">' + esc(t.condizioni) + '</p>' : '') +
       (IMP.ignorate ? '<p class="aiuto">Ignorato: ' + esc(IMP.ignorate) + '</p>' : '') +
       (IMP.fornitore.radar && IMP.fornitore.radar.solo_pacchi_interi ? banner('info', '📦 Questo fornitore vende solo pacchi interi: i suoi prezzi compaiono come «prezzo grandi quantità».') : '') +
-      '<div class="griglia"><div><label for="i-tipo-nuovi">Tipo per i nuovi articoli creati da qui</label><select id="i-tipo-nuovi">' +
+      '<div class="griglia"><div><label for="i-data">📅 Data del documento</label><input type="date" id="i-data" value="' + esc(dataDocImport()) + '"></div>' +
+        '<div><label for="i-tipo-nuovi">Tipo per i nuovi articoli creati da qui</label><select id="i-tipo-nuovi">' +
         ['Materiale', 'Servizio', 'Subappalto'].map(function (x) { return '<option' + (x === IMP.tipoNuovi ? ' selected' : '') + '>' + x + '</option>' }).join('') + '</select></div></div>' +
+      '<div id="i-data-avviso">' + avvisoDataImport() + '</div>' +
       '<div class="gruppo-btn" style="margin-top:10px">' +
         '<button type="button" class="btn" id="i-tutte"' + (nBlocco ? '' : ' disabled') + '>✔️ Conferma tutte (' + nBlocco + ')</button>' +
         '<span class="aiuto">«Conferma tutte» vale solo per le righe abbinate dalla memoria e senza avvisi.</span>' +
@@ -848,6 +894,7 @@ function passoConferma() {
       '<button type="button" class="btn btn-primario" id="i-salva">💾 Salva</button></div>'
   mostraTasseImport()
   el('i-tipo-nuovi').addEventListener('change', function () { IMP.tipoNuovi = this.value })
+  el('i-data').addEventListener('change', function () { IMP.dataDoc = this.value || ''; html('i-data-avviso', avvisoDataImport()) })
   el('i-filtro').addEventListener('change', function () { IMP.filtro = this.value; disegnaRigheImport() })
   el('i-annulla').addEventListener('click', annullaImport)
   el('i-tutte').addEventListener('click', function () {
@@ -871,7 +918,7 @@ function righeDaMostrare() {
   return IMP.righe.filter(function (r) {
     if (f === 'proposte') return r.articoloId && !r.confermata && !r.ignorata
     if (f === 'da_abbinare') return !r.articoloId && !r.ignorata
-    if (f === 'avvisi') return (r.avvisiRiga || []).length > 0
+    if (f === 'avvisi') return (r.avvisiRiga || []).length > 0 || !!doppiaDi(r)
     if (f === 'confermate') return r.confermata
     return true
   })
@@ -885,6 +932,7 @@ function disegnaRigheImport() {
     var st = STATI[r.stato] || STATI.da_abbinare
     var a = r.articoloId ? articoloDaId(r.articoloId) : null
     var val = valutaImport()
+    var doppie = doppiaDi(r)   // v8.1 (MAH-02)
     var sconti = [r.sconto1 ? '−' + RFC.fmt(r.sconto1, 2) + '%' : '', r.sconto2 ? '−' + RFC.fmt(r.sconto2, 2) + '%' : '',
                   r.rincaro ? '+' + RFC.fmt(r.rincaro, 2) + '%' : '', r.extra ? '+' + RFC.fmt(r.extra) + ' extra' : ''].filter(Boolean).join(' ')
     return '<div class="voce' + (r.confermata ? ' confermata' : '') + (r.ignorata ? ' ignorata' : '') + '" data-i="' + r.i + '">' +
@@ -907,9 +955,12 @@ function disegnaRigheImport() {
       '<div class="tags" style="margin-top:8px">' + tag(st[0], st[1], st[2]) +
         (r.confermata ? tag('ok', '✔️', 'Confermata') : '') + (r.variante ? tag('', '🔀', 'Variante') : '') +
         (r.info || []).map(function (x) { return tag('info', 'ℹ️', x) }).join('') +
-        (r.avvisiRiga || []).map(function (x) { return tag(/non torna|oltre|manca/i.test(x) ? 'err' : 'warn', /^Tassa da assegnare/.test(x) ? '🟡' : '⚠️', x) }).join('') + '</div>' +
+        (r.avvisiRiga || []).map(function (x) { return tag(/non torna|oltre|manca/i.test(x) ? 'err' : 'warn', /^Tassa da assegnare/.test(x) ? '🟡' : '⚠️', x) }).join('') +
+        (doppie ? tag('warn', '👯', 'Riga doppia: anche ' + doppie.map(nomeRigaImport).join(' e ') + ' va su questo articolo' +
+          (r.variante ? ' (variante)' : '') + '. Si salva UN prezzo solo: premi «⭐ Tieni questa» sulla riga giusta') : '') + '</div>' +
       (r.tassaDaAssegnare ? bloccoTassaImport(r) : '') +
       '<div class="gruppo-btn" style="margin-top:8px">' +
+        (doppie ? '<button type="button" class="btn" data-azione="tieni">⭐ Tieni questa</button>' : '') +
         '<button type="button" class="btn ' + (r.confermata ? '' : 'btn-primario') + '" data-azione="conferma"' + (r.ignorata || !r.articoloId ? ' disabled' : '') + '>' + (r.confermata ? '↩️ Togli conferma' : '✔️ Conferma') + '</button>' +
         '<button type="button" class="btn" data-azione="cambia">🔁 Cambia articolo</button>' +
         '<button type="button" class="btn" data-azione="nuovo">＋ Nuovo articolo</button>' +
@@ -974,6 +1025,11 @@ function disegnaRigheImport() {
         r.confermata = !r.confermata
       }
       if (az === 'ignora') { r.ignorata = !r.ignorata; r.confermata = false; calcolaRiga(r) }
+      // v8.1 (MAH-02): tiene questa riga, le altre righe doppie dello stesso articolo diventano «🚫 Ignora» (si possono riprendere)
+      if (az === 'tieni') {
+        (doppiaDi(r) || []).forEach(function (x) { x.ignorata = true; x.confermata = false; calcolaRiga(x) })
+        toast('Tenuta questa riga: le altre righe dello stesso articolo sono su «🚫 Ignora».')
+      }
       if (az === 'cambia') { var inp = b.closest('.voce').querySelector('.cerca-art input'); if (inp) { inp.focus(); return } }
       if (az === 'nuovo') {
         var unita = r.unita_sigla || 'pz'
@@ -1003,6 +1059,30 @@ async function salvaImport() {
   if (!conf.length) return toast('Nessuna riga confermata: premi ✔️ Conferma sulle righe da salvare.')
   if (aperte && !(await conferma('Righe non confermate', aperte + (aperte === 1 ? ' riga non è confermata e NON verrà salvata.' : ' righe non sono confermate e NON verranno salvate.') + ' Continuare?', 'Salva le confermate'))) return
 
+  // v8.1 (MAH-02): righe doppie confermate sullo stesso articolo → resta UN prezzo: si dice quale, mai in silenzio
+  var doppieVia = []
+  var gruppi = righeDoppie(true)
+  if (gruppi.length) {
+    var testoDoppie = gruppi.map(function (g) {
+      var a = articoloDaId(g[0].articoloId)
+      return '<strong>' + esc(a ? a.codice + ' ' + a.descrizione : '') + '</strong>: ' + g.map(function (x, i) {
+        return i === g.length - 1 ? '<strong>tengo ' + esc(nomeRigaImport(x)) + '</strong>' : 'NON salvo ' + esc(nomeRigaImport(x))
+      }).join(' · ')
+    }).join('<br>')
+    if (!(await conferma('Righe doppie sullo stesso articolo', 'Per ogni articolo resta UN prezzo solo di questo fornitore. Se salvi così:<br>' + testoDoppie +
+      '<br>Per scegliere tu: «Annulla», poi «⭐ Tieni questa» sulla riga giusta.', 'Salva così'))) return
+    gruppi.forEach(function (g) { g.slice(0, -1).forEach(function (x) { doppieVia.push(x) }) })
+    conf = conf.filter(function (x) { return doppieVia.indexOf(x) < 0 })
+  }
+  // v8.1 (MAH-03 / MAH-04): data del documento che manca o nel futuro → si dice cosa succede e si sceglie
+  var dataScelta = dataDocImport()
+  if (!dataScelta && !(await conferma('Manca la data del documento', 'Il documento non ha una data. Se salvi, i prezzi prendono la data di OGGI (' +
+      esc(RFC.fmtData(RFC.oggiISO())) + ') e diventano i più recenti di questo fornitore, anche se il listino è vecchio.<br>Per scriverla: «Annulla», poi «📅 Data del documento».',
+      'Salva con la data di oggi'))) return
+  if (dataFutura(dataScelta) && !(await conferma('Data nel futuro', 'La data del documento è il ' + esc(RFC.fmtData(dataScelta)) + ', nel futuro. Se salvi così, questi prezzi ' +
+      'diventano SUBITO quelli usati nelle offerte, e i prezzi che arrivano dopo con una data più vecchia NON li sostituiscono.<br>Per cambiarla: «Annulla», poi «📅 Data del documento».',
+      'Salva con il ' + esc(RFC.fmtData(dataScelta))))) return
+
   // Preferito: per gli articoli con più fornitori e prezzo cambiato, si chiede.
   var preferiti = await chiediPreferiti(conf)
   if (preferiti === null) return
@@ -1020,7 +1100,7 @@ async function salvaImport() {
     if (up.error && !/exists|duplicate/i.test(up.error.message || '')) throw up.error
   }
   var val = valutaImport()
-  var dataPrezzo = RFC.dataISO(t.data) || RFC.oggiISO()
+  var dataPrezzo = dataScelta || RFC.oggiISO()   // v8.1 (MAH-03/04): la data del campo «📅 Data del documento», già detta sopra
   var r = await sb.rpc('rf_salva_import', { p: {
     documento: {
       fornitore_id: IMP.fornitoreId,
@@ -1064,7 +1144,8 @@ async function salvaImport() {
   v.innerHTML = intestazioneImport(3) +
     banner('ok', '💾 <strong>Salvati ' + n + (n === 1 ? ' prezzo' : ' prezzi') + '</strong> di ' + esc(IMP.fornitore.nome) +
       (r.data.chiusi ? ' · ' + r.data.chiusi + ' prezzi della versione precedente chiusi' : '') +
-      (preferiti.length ? ' · ' + preferiti.length + ' preferiti aggiornati' : '') + '. Costo della lettura: ' + RFC.fmt(costoCHF(IMP.usd)) + ' CHF.') +
+      (preferiti.length ? ' · ' + preferiti.length + ' preferiti aggiornati' : '') +
+      (doppieVia.length ? ' · ' + doppieVia.length + (doppieVia.length === 1 ? ' riga doppia NON salvata' : ' righe doppie NON salvate') + ' (stesso articolo)' : '') + '. Costo della lettura: ' + RFC.fmt(costoCHF(IMP.usd)) + ' CHF.') +
     '<div class="elenco">' + conf.map(function (x) {
       var a = articoloDaId(x.articoloId)
       return '<button type="button" class="riga" data-id="' + x.articoloId + '"><div class="corpo"><div class="codice">' + esc(a ? a.codice : '') + '</div>' +
