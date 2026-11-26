@@ -819,10 +819,13 @@ function confermabileInBlocco(r) {
 // prima si diceva «Salvati 2 prezzi» e uno spariva in silenzio. Ora: avviso sulle righe, «⭐ Tieni questa», e al Salva
 // la scelta detta in chiaro. Avviso, non blocco.
 function chiaveDoppia(r) { return r.articoloId + '|' + (r.variante ? 'variante' : 'base') }
-function righeDoppie(soloConfermate) {
+// v8.1 giro 2 (R3, controllo separato 26.11): la riga che il Salva manda davvero. La finestra «Righe doppie» conta
+// SOLO queste: prima contava anche una riga confermata senza conversione, che poi non partiva (si diceva «tengo» una riga mai salvata).
+function salvabileImport(r) { return !!(r.confermata && r.articoloId && r.fattore) }
+function righeDoppie(soloSalvabili) {
   var g = {}, ordine = []
   IMP.righe.forEach(function (r) {
-    if (!r.articoloId || r.ignorata || (soloConfermate && !r.confermata)) return
+    if (!r.articoloId || r.ignorata || (soloSalvabili && !salvabileImport(r))) return
     var k = chiaveDoppia(r)
     if (!g[k]) { g[k] = []; ordine.push(k) }
     g[k].push(r)
@@ -845,16 +848,64 @@ function nomeRigaImport(r) {
 // Ora: campo «📅 Data del documento» al passo 3, avviso sotto, e al Salva la scelta detta in chiaro. Avvisi, non blocchi.
 function dataDocImport() {
   if (IMP.dataDoc === undefined) IMP.dataDoc = RFC.dataISO((IMP.letto && IMP.letto.testata || {}).data) || ''
-  return RFC.dataISO(IMP.dataDoc) || ''
+  var d = RFC.dataISO(IMP.dataDoc) || ''
+  return dataEsiste(d) ? d : ''   // v8.1 giro 2 (R1): una data che non esiste vale come data che manca
 }
 function dataFutura(d) { return !!d && d > RFC.oggiISO() }
+
+// v8.1 giro 2 (R1, controllo separato 26.11): RFC.dataISO (calcolo.js, comune a tutto il Radar: non si tocca) guarda solo
+// la forma: «30.02.2026» diventava «2026-02-30», il database la rifiutava (::date) e l'import intero falliva con un errore
+// tecnico. Qui si guarda anche il calendario (gregoriano, come PostgreSQL): mese 1–12, giorno che c'è in quel mese, 29.02 solo
+// negli anni bisestili, anno da 0001 a 9999 (l'anno 0000 PostgreSQL non lo accetta).
+function dataEsiste(d) {
+  var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(d || ''))
+  if (!m) return false
+  var y = Number(m[1]), mese = Number(m[2]), g = Number(m[3])
+  if (y < 1 || mese < 1 || mese > 12 || g < 1) return false
+  var bis = (y % 4 === 0 && y % 100 !== 0) || y % 400 === 0
+  return g <= [31, bis ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][mese - 1]
+}
+// la data letta (dall'AI) c'è ma non esiste nel calendario
+function dataLettaNonEsiste() { var d = RFC.dataISO(IMP.dataDoc) || ''; return !!d && !dataEsiste(d) }
+// «0026-10-05» → «05.10.0026»: con l'anno a 4 cifre (RFC.fmtData scrive «05.10.26» e nasconde proprio l'anno sbagliato)
+function dataQuattro(d) { var m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(d || '')); return m ? m[3] + '.' + m[2] + '.' + m[1] : String(d || '') }
+
+// v8.1 giro 2 (R2, controllo separato 26.11): data MOLTO VECCHIA = più di 12 mesi prima di oggi.
+// Perché 12 mesi: prende l'anno scritto male (0026, 2016, 2025 al posto di 2026 quando la data è più di un anno fa) e il listino
+// vecchio, che passerebbe per prezzo «nuovo»; è più largo di «Prezzo vecchio dopo (mesi)» delle Impostazioni (6 di base),
+// così un listino di qualche mese non dà un avviso a ogni import. «Prima del 2020» da solo NON prende 2025 al posto di 2026.
+function unAnnoFa() { var o = RFC.oggiISO(); return String(Number(o.slice(0, 4)) - 1).padStart(4, '0') + o.slice(4) }
+function dataMoltoVecchia(d) { return !!d && d < unAnnoFa() }
+// v8.1 giro 2 (R2): righe con un prezzo più nuovo dello stesso articolo (stessa variante) di QUESTO fornitore, già letto
+// (rf_v_prezzi_attuali, IMP.prezziAttivi). Nel database (rf_t_prezzo_prima, 03_SCHEMA_RADAR) il prezzo nuovo con data più
+// vecchia entra SUBITO «sostituito» e non viene usato: va detto prima del Salva, mai in silenzio.
+function righePiuVecchie(righe, d) {
+  var fuori = []
+  righe.forEach(function (r) {
+    if (!r.articoloId || r.ignorata || !d) return
+    var piuNuovi = (IMP.prezziAttivi[r.articoloId] || []).filter(function (p) {
+      return !!p.variante === !!r.variante && p.data_prezzo && String(p.data_prezzo).slice(0, 10) > d
+    }).map(function (p) { return String(p.data_prezzo).slice(0, 10) }).sort()
+    if (piuNuovi.length) fuori.push({ r: r, data: piuNuovi[piuNuovi.length - 1] })
+  })
+  return fuori
+}
+function testoPiuVecchie(l) {
+  return l.map(function (x) { return esc(nomeRigaImport(x.r)) + ': c\'è già un prezzo del <strong>' + esc(dataQuattro(x.data)) + '</strong>' }).join('<br>')
+}
 function avvisoDataImport() {
   var d = dataDocImport()
+  if (!d && dataLettaNonEsiste()) return banner('warn', '⚠️ <strong>La data letta nel documento (' + esc(dataQuattro(RFC.dataISO(IMP.dataDoc))) + ') non esiste.</strong> ' +
+    'Scrivi quella giusta in «📅 Data del documento». Se salvi senza, i prezzi prendono la data di OGGI e diventano i più recenti di questo fornitore, anche se il listino è vecchio.')
   if (!d) return banner('warn', '⚠️ <strong>Il documento non ha una data</strong> (non l\'ho trovata). Scrivila in «📅 Data del documento». ' +
     'Se salvi senza, i prezzi prendono la data di OGGI e diventano i più recenti di questo fornitore, anche se il listino è vecchio.')
   if (dataFutura(d)) return banner('warn', '⚠️ <strong>La data ' + esc(RFC.fmtData(d)) + ' è nel futuro.</strong> Se salvi così, questi prezzi diventano SUBITO quelli usati ' +
     'nelle offerte, e i prezzi che arrivano dopo con una data più vecchia NON li sostituiscono. Controlla la data del documento.')
-  return ''
+  var vecchie = righePiuVecchie(IMP.righe, d)
+  return (dataMoltoVecchia(d) ? banner('warn', '⚠️ <strong>La data ' + esc(dataQuattro(d)) + ' è di più di un anno fa.</strong> Controlla l\'anno. ' +
+      'Se il listino è davvero così vecchio, i suoi prezzi sono già vecchi.') : '') +
+    (vecchie.length ? banner('warn', '⚠️ <strong>' + (vecchie.length === 1 ? 'Una riga ha' : vecchie.length + ' righe hanno') + ' già un prezzo più nuovo di questo fornitore.</strong> ' +
+      'Con la data ' + esc(dataQuattro(d)) + ' il prezzo di questo documento entra come «sostituito» e NON viene usato nelle offerte:<br>' + testoPiuVecchie(vecchie)) : '')
 }
 
 // ═════════════════════════════════════════════════════════════════════════════
@@ -1050,7 +1101,7 @@ function disegnaRigheImport() {
 // SALVA
 // ═════════════════════════════════════════════════════════════════════════════
 async function salvaImport() {
-  var conf = IMP.righe.filter(function (r) { return r.confermata && r.articoloId && r.fattore })
+  var conf = IMP.righe.filter(salvabileImport)
   var aperte = IMP.righe.filter(function (r) { return !r.confermata && !r.ignorata }).length
   // registro delle tasse non letto: salvare ora perderebbe le tasse (sommate e gialle). Ci si ferma finché non si legge.
   if (tasseNonLette() && IMP.righe.some(function (x) { return !x.ignorata && (x.tassa || (x.tasse || []).length) })) {
@@ -1076,12 +1127,24 @@ async function salvaImport() {
   }
   // v8.1 (MAH-03 / MAH-04): data del documento che manca o nel futuro → si dice cosa succede e si sceglie
   var dataScelta = dataDocImport()
-  if (!dataScelta && !(await conferma('Manca la data del documento', 'Il documento non ha una data. Se salvi, i prezzi prendono la data di OGGI (' +
+  if (!dataScelta && !(await conferma('Manca la data del documento', (dataLettaNonEsiste()
+      ? 'La data letta nel documento (' + esc(dataQuattro(RFC.dataISO(IMP.dataDoc))) + ') non esiste.'   // v8.1 giro 2 (R1)
+      : 'Il documento non ha una data.') + ' Se salvi, i prezzi prendono la data di OGGI (' +
       esc(RFC.fmtData(RFC.oggiISO())) + ') e diventano i più recenti di questo fornitore, anche se il listino è vecchio.<br>Per scriverla: «Annulla», poi «📅 Data del documento».',
       'Salva con la data di oggi'))) return
   if (dataFutura(dataScelta) && !(await conferma('Data nel futuro', 'La data del documento è il ' + esc(RFC.fmtData(dataScelta)) + ', nel futuro. Se salvi così, questi prezzi ' +
       'diventano SUBITO quelli usati nelle offerte, e i prezzi che arrivano dopo con una data più vecchia NON li sostituiscono.<br>Per cambiarla: «Annulla», poi «📅 Data del documento».',
       'Salva con il ' + esc(RFC.fmtData(dataScelta))))) return
+  // v8.1 giro 2 (R2): data di più di un anno fa (anno scritto male?) → si dice, con l'anno a 4 cifre
+  if (dataMoltoVecchia(dataScelta) && !(await conferma('Data molto vecchia', 'La data del documento è il <strong>' + esc(dataQuattro(dataScelta)) +
+      '</strong>, più di un anno fa. Controlla l\'anno.<br>Per cambiarla: «Annulla», poi «📅 Data del documento».',
+      'Salva con il ' + esc(dataQuattro(dataScelta))))) return
+  // v8.1 giro 2 (R2): prezzo più vecchio di quello che c'è già → il database lo mette SUBITO «sostituito»: si dice quali righe
+  var piuVecchie = righePiuVecchie(conf, dataScelta || RFC.oggiISO())
+  if (piuVecchie.length && !(await conferma('C\'è già un prezzo più nuovo', 'Con la data ' + esc(dataQuattro(dataScelta || RFC.oggiISO())) + ' ' +
+      (piuVecchie.length === 1 ? 'questo prezzo entra' : 'questi ' + piuVecchie.length + ' prezzi entrano') + ' come «sostituito» e NON ' +
+      (piuVecchie.length === 1 ? 'viene usato' : 'vengono usati') + ' nelle offerte: resta il prezzo più nuovo che c\'è già.<br>' + testoPiuVecchie(piuVecchie) +
+      '<br>Se la data è sbagliata: «Annulla», poi «📅 Data del documento».', 'Salva lo stesso'))) return
 
   // Preferito: per gli articoli con più fornitori e prezzo cambiato, si chiede.
   var preferiti = await chiediPreferiti(conf)
