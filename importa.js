@@ -920,7 +920,50 @@ function avvisoValidoFino() {
   return d && !dataEsiste(d) ? banner('warn', '⚠️ <strong>La data «valido fino» letta nel documento (' + esc(dataQuattro(d)) + ') non esiste.</strong> ' +
     'Non la salvo: i prezzi restano senza scadenza. Controlla il documento.') : ''
 }
-function avvisoDataImport() { return avvisoDataDoc() + avvisoValidoFino() }
+// v8.1 giro 4 (punto 4, controllo giro 3): «valido fino» prima della data dei prezzi → il prezzo nasce già scaduto. Solo avviso.
+function avvisoGiaScaduto() {
+  var vf = validoFinoImport(), d = dataDocImport() || RFC.oggiISO()
+  return vf && vf < d ? banner('warn', '⚠️ <strong>Il «valido fino» (' + esc(dataQuattro(vf)) + ') è prima della data del documento (' + esc(dataQuattro(d)) + ').</strong> ' +
+    'Se salvi così, questi prezzi nascono già scaduti. Controlla l\'anno nel documento.') : ''
+}
+// v8.1 giro 4 (punto 2, controllo giro 3): con «Nuova versione: sì» rf_chiudi_documento chiude TUTTI i prezzi attivi della
+// versione precedente. Se la riga di quell'articolo non parte (non confermata, ignorata, doppia scartata) o parte come
+// «Variante» (variante diversa), l'articolo resta SENZA quel prezzo di questo fornitore. Solo avviso, il Salva va.
+// Gli articoli della versione vecchia che non sono proprio nel documento nuovo si chiudono come detto alla domanda iniziale.
+function righeSenzaPrezzoNuovaVersione() {
+  if (!IMP.sostituisce || !IMP.precedente) return []
+  var partono = {}
+  IMP.righe.forEach(function (r) { if (salvabileImport(r) && !r.ignorata) partono[chiaveDoppia(r)] = true })
+  var fuori = [], viste = {}
+  IMP.righe.forEach(function (r) {
+    if (!r.articoloId) return
+    ;(IMP.prezziAttivi[r.articoloId] || []).forEach(function (p) {
+      if (p.documento_id !== IMP.precedente.id) return
+      var k = r.articoloId + '|' + (p.variante ? 'variante' : 'base')
+      if (partono[k] || viste[k]) return
+      viste[k] = true
+      fuori.push({ r: r, data: String(p.data_prezzo || '').slice(0, 10), variante: !!p.variante })
+    })
+  })
+  return fuori
+}
+function avvisoNuovaVersioneSenzaPrezzo() {
+  var l = righeSenzaPrezzoNuovaVersione()
+  return l.length ? banner('warn', '⚠️ <strong>Con la nuova versione ' + (l.length === 1 ? 'un articolo resta' : l.length + ' articoli restano') +
+    ' SENZA il prezzo di questo fornitore</strong>: il prezzo della versione precedente si chiude e da questo documento non ne parte uno uguale ' +
+    '(riga non confermata, oppure «Variante»):<br>' + l.map(function (x) {
+      return esc(nomeRigaImport(x.r)) + ': si chiude il prezzo' + (x.variante ? ' variante' : '') + ' del <strong>' + esc(dataQuattro(x.data)) + '</strong>'
+    }).join('<br>') + '<br>Per tenerlo: conferma la riga (senza «Variante»).') : ''
+}
+function avvisoDataImport() { return avvisoDataDoc() + avvisoValidoFino() + avvisoGiaScaduto() + avvisoNuovaVersioneSenzaPrezzo() }
+// v8.1 giro 4 (punto 1, controllo giro 3): l'avviso si ridisegna SOLO se cambia. In WebKit il clic su un tasto dell'avviso
+// toglie il cursore dal campo data, parte «change», e ridisegnare tutto toglieva il tasto sotto il dito: clic perso.
+function aggiornaAvvisoData() {
+  var x = avvisoDataImport()
+  if (x === IMP.avvisoDataHtml) return
+  IMP.avvisoDataHtml = x
+  html('i-data-avviso', x)
+}
 function avvisoDataDoc() {
   var d = dataDocImport()
   if (!d && dataLettaNonEsiste()) return banner('warn', '⚠️ <strong>La data letta nel documento (' + esc(dataQuattro(RFC.dataISO(IMP.dataDoc))) + ') non esiste.</strong> ' +
@@ -957,7 +1000,7 @@ function passoConferma() {
       '<div class="griglia"><div><label for="i-data">📅 Data del documento</label><input type="date" id="i-data" value="' + esc(dataDocImport()) + '"></div>' +
         '<div><label for="i-tipo-nuovi">Tipo per i nuovi articoli creati da qui</label><select id="i-tipo-nuovi">' +
         ['Materiale', 'Servizio', 'Subappalto'].map(function (x) { return '<option' + (x === IMP.tipoNuovi ? ' selected' : '') + '>' + x + '</option>' }).join('') + '</select></div></div>' +
-      '<div id="i-data-avviso">' + avvisoDataImport() + '</div>' +
+      '<div id="i-data-avviso">' + (IMP.avvisoDataHtml = avvisoDataImport()) + '</div>' +
       '<div class="gruppo-btn" style="margin-top:10px">' +
         '<button type="button" class="btn" id="i-tutte"' + (nBlocco ? '' : ' disabled') + '>✔️ Conferma tutte (' + nBlocco + ')</button>' +
         '<span class="aiuto">«Conferma tutte» vale solo per le righe abbinate dalla memoria e senza avvisi.</span>' +
@@ -974,7 +1017,7 @@ function passoConferma() {
       '<button type="button" class="btn btn-primario" id="i-salva">💾 Salva</button></div>'
   mostraTasseImport()
   el('i-tipo-nuovi').addEventListener('change', function () { IMP.tipoNuovi = this.value })
-  el('i-data').addEventListener('change', function () { IMP.dataDoc = this.value || ''; html('i-data-avviso', avvisoDataImport()) })
+  el('i-data').addEventListener('change', function () { IMP.dataDoc = this.value || ''; aggiornaAvvisoData() })
   // v8.1 giro 3 (A): «🔁 Non è una nuova versione» nell'avviso → si salva come documento a parte (come «Annulla» alla domanda iniziale)
   el('i-data-avviso').addEventListener('click', function (e) {
     if (!e.target.closest('[data-azione="non-versione"]')) return
