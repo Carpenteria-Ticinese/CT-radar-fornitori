@@ -889,7 +889,12 @@ function righePiuVecchie(righe, d) {
       return !!p.variante === !!r.variante && p.data_prezzo && String(p.data_prezzo).slice(0, 10) > d
     }).sort(function (a, b) { return String(a.data_prezzo) < String(b.data_prezzo) ? -1 : 1 })
     var p = piuNuovi[piuNuovi.length - 1]
-    if (p) fuori.push({ r: r, data: String(p.data_prezzo).slice(0, 10), doc: p.documento_id || null })
+    if (!p) return
+    // giro 6 (G5-1 del ricontrollo): un articolo (+ variante) conta UNA volta, anche con due righe doppie: si mostra
+    // l'ultima riga, quella che il Salva tiene se non si sceglie «⭐ Tieni questa». Prima: «2 articoli», lo stesso due volte.
+    var x = { r: r, data: String(p.data_prezzo).slice(0, 10), doc: p.documento_id || null }, k = chiaveDoppia(r)
+    var i = fuori.findIndex(function (y) { return chiaveDoppia(y.r) === k })
+    if (i >= 0) fuori[i] = x; else fuori.push(x)
   })
   return fuori
 }
