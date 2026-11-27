@@ -921,10 +921,14 @@ function avvisoValidoFino() {
     'Non la salvo: i prezzi restano senza scadenza. Controlla il documento.') : ''
 }
 // v8.1 giro 4 (punto 4, controllo giro 3): «valido fino» prima della data dei prezzi → il prezzo nasce già scaduto. Solo avviso.
+// Giro 5 (nota N1 del ricontrollo): anche «valido fino» già passato rispetto a OGGI (ma dopo la data del documento) → nascono scaduti.
 function avvisoGiaScaduto() {
-  var vf = validoFinoImport(), d = dataDocImport() || RFC.oggiISO()
-  return vf && vf < d ? banner('warn', '⚠️ <strong>Il «valido fino» (' + esc(dataQuattro(vf)) + ') è prima della data del documento (' + esc(dataQuattro(d)) + ').</strong> ' +
-    'Se salvi così, questi prezzi nascono già scaduti. Controlla l\'anno nel documento.') : ''
+  var vf = validoFinoImport(), d = dataDocImport() || RFC.oggiISO(), oggi = RFC.oggiISO()
+  if (vf && vf < d) return banner('warn', '⚠️ <strong>Il «valido fino» (' + esc(dataQuattro(vf)) + ') è prima della data del documento (' + esc(dataQuattro(d)) + ').</strong> ' +
+    'Se salvi così, questi prezzi nascono già scaduti. Controlla l\'anno nel documento.')
+  if (vf && vf < oggi) return banner('warn', '⚠️ <strong>Il «valido fino» (' + esc(dataQuattro(vf)) + ') è già passato (oggi è il ' + esc(dataQuattro(oggi)) + ').</strong> ' +
+    'Se salvi così, questi prezzi nascono già scaduti.')
+  return ''
 }
 // v8.1 giro 4 (punto 2, controllo giro 3): con «Nuova versione: sì» rf_chiudi_documento chiude TUTTI i prezzi attivi della
 // versione precedente. Se la riga di quell'articolo non parte (non confermata, ignorata, doppia scartata) o parte come
@@ -972,7 +976,10 @@ function avvisoDataDoc() {
     'Se salvi senza, i prezzi prendono la data di OGGI e diventano i più recenti di questo fornitore, anche se il listino è vecchio.')
   if (dataFutura(d)) return banner('warn', '⚠️ <strong>La data ' + esc(dataQuattro(d)) + ' è nel futuro.</strong> Se salvi così, questi prezzi diventano SUBITO quelli usati ' +
     'nelle offerte, e i prezzi che arrivano dopo con una data più vecchia NON li sostituiscono. Controlla la data del documento.')   // giro 3 (B): anno a 4 cifre
-  var parti = divideSpariscono(righePiuVecchie(IMP.righe, d)), vecchie = parti.restano
+  // giro 5 (G4-1 del ricontrollo): rosso e giallo contano SOLO le righe che il Salva manda (salvabileImport), come il blocco al Salva.
+  // Una riga non confermata non dà più «⛔ Non salvo» (il Salva salverebbe le altre): resta il giallo «resta SENZA il prezzo».
+  var partono = IMP.righe.filter(salvabileImport)
+  var parti = divideSpariscono(righePiuVecchie(partono, d)), vecchie = parti.restano
   return (dataMoltoVecchia(d) ? banner('warn', '⚠️ <strong>La data ' + esc(dataQuattro(d)) + ' è di più di un anno fa.</strong> Controlla l\'anno. ' +
       'Se il listino è davvero così vecchio, i suoi prezzi sono già vecchi.') : '') +
     (parti.spariscono.length ? banner('err', testoSpariscono(parti.spariscono, d, true)) : '') +
