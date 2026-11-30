@@ -1,5 +1,5 @@
 // CT Radar Fornitori — impostazioni.js
-// Solo il titolare (il database lo controlla con app_e_titolare()).
+// Titolare e responsabile (v8.1, Fable R4; il database lo controlla: con RF_37 rf_puo_usare(), prima solo app_e_titolare()).
 // Cambio EUR→CHF, soglie, testo della lettera, indirizzo del Worker,
 // unità di misura, categorie, spazio dello Storage, costo delle letture AI,
 // elementi archiviati.
@@ -7,7 +7,7 @@
 'use strict'
 
 async function disegnaImpostazioni() {
-  if (!RF.titolare) { vai('cerca'); return }
+  if (!RF.gestisce) { vai('cerca'); return }
   if (!(await caricaBase(true)) || !(await caricaArticoli()) || !(await caricaFornitori())) return
   var i = RF.imp
   var v = el('vista-impostazioni')
@@ -70,7 +70,7 @@ async function disegnaImpostazioni() {
     var s = el('im-u-sigla').value.trim(), n = el('im-u-nome').value.trim()
     if (!s || !n) return toast('Scrivi sigla e nome.')
     var r = await sb.from('rf_unita').insert({ sigla: s, nome: n, ordine: (RF.unita.length + 1) * 10 })
-    if (r.error) return avvisa('err', esc('Non aggiunta: ' + spiegaErrore(r.error)))
+    if (r.error) return avvisa('err', esc('Non aggiunta: ' + spiegaGestione(r.error)))
     el('im-u-sigla').value = ''; el('im-u-nome').value = ''
     await caricaBase(true); disegnaUnitaCat(); toast('＋ Unità aggiunta')
   })
@@ -78,7 +78,7 @@ async function disegnaImpostazioni() {
     var n = el('im-c-nome').value.trim()
     if (!n) return toast('Scrivi il nome della categoria.')
     var r = await sb.from('rf_categorie').insert({ nome: n, gruppo: el('im-c-gruppo').value, ordine: (RF.categorie.length + 1) * 10 })
-    if (r.error) return avvisa('err', esc('Non aggiunta: ' + spiegaErrore(r.error)))
+    if (r.error) return avvisa('err', esc('Non aggiunta: ' + spiegaGestione(r.error)))
     el('im-c-nome').value = ''
     await caricaBase(true); disegnaUnitaCat(); toast('＋ Categoria aggiunta')
   })
@@ -100,8 +100,8 @@ async function salvaImpostazioni() {
   if (d.worker_url && !/^https:\/\//.test(d.worker_url)) return html('im-err', banner('err', 'L\'indirizzo del Worker deve iniziare con https://'))
   if (!(await sessioneValida())) return
   var r = await sb.from('rf_impostazioni').update(d).eq('id', 1).select('id')
-  if (r.error) return html('im-err', banner('err', esc('Non salvate: ' + spiegaErrore(r.error))))
-  if (!r.data || !r.data.length) return html('im-err', banner('err', 'Non salvate: solo il titolare può cambiare le impostazioni.'))
+  if (r.error) return html('im-err', banner('err', esc('Non salvate: ' + spiegaGestione(r.error))))
+  if (!r.data || !r.data.length) return html('im-err', banner('err', 'Non salvate: ' + (RF.titolare ? 'il database non ha cambiato niente (permessi?).' : 'manca ancora un cambio al database: per ora le cambia il titolare.')))
   await caricaBase(true); await caricaArticoli(true)
   toast('💾 Impostazioni salvate')
   disegnaImpostazioni()
@@ -125,7 +125,7 @@ function disegnaUnitaCat() {
     }).join('') + '</tbody></table></div>')
   async function agg(tab, chiave, valore, dati) {
     var r = await sb.from(tab).update(dati).eq(chiave, valore).select(chiave)
-    if (r.error || !r.data || !r.data.length) return avvisa('err', esc('Non salvato: ' + spiegaErrore(r.error || 'nessuna riga')))
+    if (r.error || !r.data || !r.data.length) return avvisa('err', esc('Non salvato: ' + spiegaGestione(r.error || 'nessuna riga')))
     await caricaBase(true); disegnaUnitaCat(); toast('💾 Salvato')
   }
   document.querySelectorAll('[data-unome]').forEach(function (i) { i.addEventListener('change', function () { agg('rf_unita', 'sigla', i.dataset.unome, { nome: i.value.trim() }) }) })
@@ -142,6 +142,8 @@ async function spazio() {
   var r = await sb.rpc('rf_spazio_storage')
   if (r.error) return html('im-spazio', banner('err', esc(spiegaErrore(r.error))))
   var righe = r.data || []
+  // zero righe = il database non lo fa vedere (lo Storage non è mai vuoto: ci sono le foto): mai «0 MB usati»
+  if (!righe.length) return html('im-spazio', banner('warn', esc('Spazio non letto: ' + (RF.titolare ? 'il database non ha risposto con niente (permessi?).' : 'manca ancora un cambio al database: per ora lo vede il titolare.'))))
   var tot = righe.reduce(function (s, x) { return s + Number(x.byte) }, 0)
   var mb = function (b) { return RFC.fmt(Number(b) / 1048576, 1) + ' MB' }
   var pct = Math.min(100, tot / (1024 * 1048576) * 100)

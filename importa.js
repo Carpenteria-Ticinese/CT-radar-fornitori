@@ -1329,7 +1329,7 @@ function bloccoTassaImport(r) {
   var testa = '<div class="tassa-blocco"><strong>🟡 Tassa da assegnare:</strong> ' + esc(t.descrizione) + ' ' + RFC.fmt(t.importo, 4) + ' / ' + esc(r.unita || '?') +
     (prop ? '<br><span class="piccolo">Riga sopra nell\'offerta: ' + esc(prop.descrizione) + ' (solo una proposta: mai scelta da sola)</span>' : '')
   if (tasseNonLette()) return testa + '<br><span class="piccolo">Le tasse non si leggono: prima «🔄 Riprova» in cima, poi si sceglie.</span></div>'
-  if (!RF.titolare) return testa + '<br><span class="piccolo">La sceglie il titolare. Se la salvi così resta un prezzo a parte, giallo «tassa da assegnare».</span></div>'
+  if (!RF.gestisce) return testa + '<br><span class="piccolo">La sceglie il titolare. Se la salvi così resta un prezzo a parte, giallo «tassa da assegnare».</span></div>'
   // 25.11: se nessuna riga può andare bene (manca l'unità…) niente tasto «Somma»: la strada vera è scritta
   function manca(x) { var no = RFC.motivoUnitaTassa(r, x, RF.unita); return /^manca l'unità dell'articolo/.test(no || '') ? no : null }
   var maiSomma = RFC.motivoTassa(r), senzaUnita = altre.filter(manca)

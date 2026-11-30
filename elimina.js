@@ -17,9 +17,9 @@ var ELIMINA = { scelti: {}, svuotaInCorso: null }   // id articolo → true
 var CESTINO_GIORNI = 30                            // solo per i testi: le date vere (scade_il) le scrive il database
 // Fable 30.11 (S1): il database guarda dove sono usati gli articoli leggendo TUTTE le offerte, versioni e cataloghi di Preventivi: con più
 // di 20 articoli insieme rischierebbe il limite di tempo (8 s). Lo stesso numero è nel database (RF_34). Le foto del Cestino si tolgono
-// 5 alla volta: per ogni file il database ricontrolla gli articoli che lo usano.
+// UNA alla volta (Fable R1): per ogni file la regola dello Storage rilegge Preventivi (~2,5 s), una chiamata con 5 file supererebbe 8 s.
 var ELIMINA_MAX = 20
-var FOTO_PER_VOLTA = 5
+var FOTO_PER_VOLTA = 1
 var TESTO_CESTINO_REGOLA = 'Un articolo con soli prezzi d\'acquisto va nel Cestino; uno usato in offerte o contabilità si archivia, mai cancellato.'
 
 function puoEliminare() { return RF.ruolo === 'titolare' || RF.ruolo === 'responsabile' }

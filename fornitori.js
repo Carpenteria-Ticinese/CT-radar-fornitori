@@ -260,10 +260,10 @@ async function disegnaFornitore(param) {
       '<label for="fs-minimo">Ordine minimo</label><input id="fs-minimo" value="' + esc((r && r.ordine_minimo) || '') + '" placeholder="es. 1 paletta, 500 CHF…">' +
       '<label class="scelta"><input type="checkbox" id="fs-pacchi"' + (r && r.solo_pacchi_interi ? ' checked' : '') + '> Vende solo pacchi interi (i suoi prezzi compaiono come «prezzo grandi quantità»)</label>' +
       '<label class="scelta"><input type="checkbox" id="fs-codice"' + (r && r.abbina_solo_codice ? ' checked' : '') + '> Abbina le sue offerte SOLO per codice (cambia i nomi delle qualità, es. Agrop)</label>' +
-      // v8.0: la regola delle tasse la decide solo il titolare (il database lo controlla)
+      // v8.0: la regola delle tasse la decide il titolare; v8.1 anche il responsabile (il database lo controlla, RF_37)
       // (solo per un fornitore che ha già la sua scheda: uno nuovo nasce con il valore di base del database, con RF_33 acceso)
-      (RF.tasse && RF.tasse.attive && r ? '<label class="scelta"><input type="checkbox" id="fs-tasse"' + (RF.tasse.rigaPrima[r.id] ? ' checked' : '') + (RF.titolare ? '' : ' disabled') +
-        '> 🧾 Tasse (CO2, ambiente…): la riga della tassa va all\'articolo subito sopra' + (RF.titolare ? '' : ' — la cambia solo il titolare') + '</label>' +
+      (RF.tasse && RF.tasse.attive && r ? '<label class="scelta"><input type="checkbox" id="fs-tasse"' + (RF.tasse.rigaPrima[r.id] ? ' checked' : '') + (RF.gestisce ? '' : ' disabled') +
+        '> 🧾 Tasse (CO2, ambiente…): la riga della tassa va all\'articolo subito sopra' + (RF.gestisce ? '' : ' — la cambia solo il titolare') + '</label>' +
         '<div class="aiuto">Acceso: all\'import la tassa si somma da sola all\'articolo sopra; resta gialla «tassa da assegnare» solo se non è chiaro (sopra non c\'è un articolo, due tasse di fila, unità diversa). Spento: sempre gialla, sceglie il titolare.</div>' : '') +
       '<label for="fs-trasporto">Note sul trasporto</label><input id="fs-trasporto" value="' + esc((r && r.note_trasporto) || '') + '">' +
       '<label for="fs-note">Note</label><textarea id="fs-note" rows="4">' + esc((r && r.note) || '') + '</textarea>' +
@@ -342,7 +342,7 @@ async function disegnaFornitore(param) {
       note_trasporto: el('fs-trasporto').value.trim() || null,
       note: el('fs-note').value.trim() || null
     }
-    if (RF.titolare && el('fs-tasse') && !el('fs-tasse').disabled) dati.tasse_riga_prima = el('fs-tasse').checked   // v8.0
+    if (RF.gestisce && el('fs-tasse') && !el('fs-tasse').disabled) dati.tasse_riga_prima = el('fs-tasse').checked   // v8.0; v8.1 anche il responsabile (RF_37)
     if (dati.sconto_base < 0 || dati.sconto_base >= 100) return html('fs-err', banner('err', 'Lo sconto di base va da 0 a 99.'))
     if (dati.costo_arrivo_pct < 0) return html('fs-err', banner('err', 'Il costo di arrivo non può essere negativo.'))
     if (dati.paese && !/^[A-Z]{2}$/.test(dati.paese)) return html('fs-err', banner('err', 'Il paese va scritto con 2 lettere (CH, IT, DE…).'))
@@ -358,7 +358,7 @@ async function disegnaFornitore(param) {
       if ('tasse_riga_prima' in dati) await caricaTasse(true)
       toast('💾 Dati d\'acquisto salvati')
       disegnaFornitore(param)
-    } catch (e) { html('fs-err', banner('err', esc('Non salvato: ' + spiegaErrore(e)))) }
+    } catch (e) { html('fs-err', banner('err', esc('Non salvato: ' + spiegaGestione(e)))) }
   })
 
   if (el('fs-archivia')) el('fs-archivia').addEventListener('click', async function () {

@@ -91,7 +91,7 @@ function bannerTasse() {
   var da = RF.tasse.attive ? RF.tasse.righe.filter(function (x) { return x.stato === 'da_assegnare' }) : []
   if (!da.length) return ''
   return banner('warn', '🟡 <strong>' + (da.length === 1 ? '1 tassa da assegnare' : da.length + ' tasse da assegnare') + '</strong>: non si capisce a quale articolo va. ' +
-    (RF.titolare ? 'Aprila e scegli tu.' : 'La sceglie il titolare.') +
+    (RF.gestisce ? 'Aprila e scegli tu.' : 'La sceglie il titolare.') +
     '<div class="gruppo-btn" style="margin-top:6px">' + da.map(function (x) {
       var a = articoloDaId(x.tassa_articolo_id)
       return '<button type="button" class="btn btn-piccolo" data-tassa-art="' + esc(x.tassa_articolo_id) + '">🟡 ' + esc(a ? a.codice : x.descrizione) + '</button>'
@@ -110,7 +110,7 @@ function bannerArticoloTassa(art) {
   if (x.stato === 'da_assegnare') {
     return banner('warn', '🟡 <strong>Tassa da assegnare</strong>: ' + esc(x.descrizione) + ' ' + RFC.fmt(x.importo, 4) + ' CHF. ' +
       'Non si capisce a quale articolo va' + (x.motivo ? ' (' + esc(x.motivo) + ')' : '') + '. Finché non è assegnata resta un prezzo a parte. ' +
-      (RF.titolare ? '<div class="gruppo-btn" style="margin-top:6px"><button type="button" class="btn btn-primario" id="a-assegna-tassa">🧾 Assegna la tassa</button></div>'
+      (RF.gestisce ? '<div class="gruppo-btn" style="margin-top:6px"><button type="button" class="btn btn-primario" id="a-assegna-tassa">🧾 Assegna la tassa</button></div>'
                    : 'La sceglie il titolare.'))
   }
   var dove = x.articolo_id ? articoloDaId(x.articolo_id) : null
@@ -181,7 +181,7 @@ async function leggiUnPrezzo(id) {
 // Finestra del titolare: a quale articolo va la tassa. Mai una scelta già fatta: la proposta (la riga sopra) è solo scritta.
 async function finestraAssegnaTassa(art, dopo) {
   var x = RF.tasse.daAssegnarePerArticolo[art.id]
-  if (!x || !RF.titolare) return
+  if (!x || !RF.gestisce) return   // v8.1 (Fable R4): anche il responsabile (RF_37)
   if (!(await sessioneValida())) return
   var q = await conRiprova(function () {
     return sb.from('rf_v_prezzi_attuali').select('id,articolo_id,codice,descrizione,descrizione_fornitore,unita_fornitore,netto_base,netto_chf,extra,documento_id,data_prezzo,variante')
@@ -240,7 +240,7 @@ async function finestraAssegnaTassa(art, dopo) {
     if (!(await sessioneValida())) return
     var r = await sb.rpc('rf_assegna_tassa', { p_tassa: x.id, p_modo: modo, p_prezzo: sc ? sc.value : null })
     if (r.error) {
-      var perche = spiegaErrore(r.error), uguali = !no && /unit[àa] divers/i.test(perche)   // per l'app uguali (m² = m2), per il database no
+      var perche = spiegaGestione(r.error), uguali = !no && /unit[àa] divers/i.test(perche)   // per l'app uguali (m² = m2), per il database no
       return errore(esc('Non riuscito: ' + (uguali ? perche.replace(/[.]$/, '') : perche) + (uguali ? '. Niente salvato. Strada: apri l\'articolo → «✏️ Cambia prezzo» → scrivi «Unità del fornitore» uguale alla tassa: ' +
         rigaTassa.unita + ' → «💾 Salva il prezzo nuovo». ' + STESSA_SCRITTA : '')))
     }

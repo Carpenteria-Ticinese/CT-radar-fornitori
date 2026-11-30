@@ -86,6 +86,13 @@ function spiegaArchivia(e) {
   if (/Solo il titolare può archiviare/i.test(m) && !RF.titolare) return 'manca ancora un cambio al database: per ora archivia o ripristina il titolare.'
   return spiegaErrore(e)
 }
+// v8.1 (Fable R4, RF_37): Impostazioni e tasse anche del responsabile. Finché il database ha le regole vecchie («solo il titolare») le rifiuta:
+// al responsabile si dice in chiaro perché (mai solo «non hai il permesso»).
+function spiegaGestione(e) {
+  var m = String((e && (e.message || e.details)) || e || '')
+  if (!RF.titolare && /solo il titolare|row-level security|permission denied|insufficient_privilege|nessuna riga|non ha cambiato/i.test(m)) return 'manca ancora un cambio al database: per ora lo fa il titolare.'
+  return spiegaErrore(e)
+}
 function oraISO() { return new Date().toISOString() }
 // Valore per <input type="date">: sempre AAAA-MM-GG
 function dataInput(x) {
@@ -160,7 +167,7 @@ async function entra() {
   }
   RF.titolare = RF.ruolo === 'titolare'
   RF.gestisce = RF.titolare || RF.ruolo === 'responsabile'   // v8.1: Gianni (responsabile) come il titolare: archivia, ripristina, «Mostra archiviati» (Umberto 24.11 e 27.11; RF_37)
-  el('menu-impostazioni').hidden = !RF.titolare
+  el('menu-impostazioni').hidden = !RF.gestisce   // v8.1 (Fable R4): ⚙️ Impostazioni anche a Gianni (RF_37)
   el('topbar-utente').textContent = (s.user.email || '') + ' · ' + RF.ruolo
   mostraPagina('app')
   assicuraGuardia()
@@ -440,7 +447,7 @@ function vaiDaIndirizzo() {
   var m = /^#([a-z]+)(?:=(.*))?$/.exec(location.hash || '')
   var vista = m && VISTE.indexOf(m[1]) >= 0 ? m[1] : 'cerca'
   var param = m && m[2] ? decodeURIComponent(m[2]) : null
-  if (vista === 'impostazioni' && !RF.titolare) vista = 'cerca'
+  if (vista === 'impostazioni' && !RF.gestisce) vista = 'cerca'
   mostraVista(vista, param)
 }
 function mostraVista(vista, param) {
