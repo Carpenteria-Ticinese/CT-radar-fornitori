@@ -1,8 +1,10 @@
 // Materiali — elimina.js (v8.1, Umberto 20.11.2026; cestino e Giovanni: risposte 21–23 del 21.11.2026).
 // «🗑️ Elimina i selezionati»: titolare E responsabile (Giovanni), con la sua password. Spunta su ogni riga di Cerca → finestra con l'elenco:
 // per ogni articolo dove è usato e cosa succede. Il database decide (RF_34 v2, rf_uso_articoli / rf_elimina_articoli):
-//   usato (Preventivi, Contabilità, richieste, tasse, registri dei lavori SQL…) → si ARCHIVIA (come prima);
-//   mai usato (anche con foto) → va nel 🗑️ CESTINO per 30 giorni: sparisce da Cerca, da Preventivi e dall'import, ma resta tutto
+//   In parole semplici (Direttore 30.11, uguale nel testo per Umberto): «Un articolo con soli prezzi d'acquisto va nel Cestino;
+//   uno usato in offerte o contabilità si archivia, mai cancellato.» I prezzi d'acquisto NON tengono un articolo fuori dal Cestino.
+//   usato (Preventivi, Contabilità, richieste, tasse, registri dei lavori SQL…) → si ARCHIVIA (come prima), mai cancellato;
+//   mai usato (anche con prezzi d'acquisto e foto) → va nel 🗑️ CESTINO per 30 giorni: sparisce da Cerca, da Preventivi e dall'import, ma resta tutto
 //   (prezzi, memoria, preferito, foto). «♻️ Recupera» lo rimette com'era. Dopo 30 giorni si cancella per sempre: lo fa l'app da sola
 //   quando titolare o responsabile aprono Materiali (prima toglie i file delle foto dal bucket, poi il database cancella le righe).
 // Prima di eliminare: la password del login in uso (riconferma, signInWithPassword). Mai salvata, mai mostrata, il campo si svuota sempre.
@@ -13,6 +15,12 @@
 
 var ELIMINA = { scelti: {}, svuotaInCorso: null }   // id articolo → true
 var CESTINO_GIORNI = 30                            // solo per i testi: le date vere (scade_il) le scrive il database
+// Fable 30.11 (S1): il database guarda dove sono usati gli articoli leggendo TUTTE le offerte, versioni e cataloghi di Preventivi: con più
+// di 20 articoli insieme rischierebbe il limite di tempo (8 s). Lo stesso numero è nel database (RF_34). Le foto del Cestino si tolgono
+// 5 alla volta: per ogni file il database ricontrolla gli articoli che lo usano.
+var ELIMINA_MAX = 20
+var FOTO_PER_VOLTA = 5
+var TESTO_CESTINO_REGOLA = 'Un articolo con soli prezzi d\'acquisto va nel Cestino; uno usato in offerte o contabilità si archivia, mai cancellato.'
 
 function puoEliminare() { return RF.ruolo === 'titolare' || RF.ruolo === 'responsabile' }
 function nScelti() { return Object.keys(ELIMINA.scelti).length }
@@ -96,7 +104,7 @@ async function finestraElimina() {
   if (!puoEliminare()) return
   var ids = Object.keys(ELIMINA.scelti)
   if (!ids.length) return toast('Nessun articolo selezionato.')
-  if (ids.length > 200) return avvisa('warn', 'Troppi articoli insieme (più di 200): selezionane meno.')
+  if (ids.length > ELIMINA_MAX) return avvisa('warn', 'Troppi articoli insieme: al massimo ' + ELIMINA_MAX + ' per volta (ne hai scelti ' + ids.length + '). Togli la spunta ad alcuni.')
   if (!(await sessioneValida())) return
   var r = await conRiprova(function () { return sb.rpc('rf_uso_articoli', { p_ids: ids }) })
   if (r.error) {
@@ -126,9 +134,10 @@ async function finestraElimina() {
     titolo: '🗑️ Elimina ' + ids.length + (ids.length === 1 ? ' articolo' : ' articoli'), larga: true,
     html: (mancanti.length ? banner('err', mancanti.length + ' articoli scelti non ci sono più (forse già cancellati): chiudi e ricarica.') : '') +
       (gia.length ? banner('err', gia.length + ' articoli scelti sono già nel Cestino: chiudi e ricarica.') : '') +
-      '<p><strong>Vanno nel Cestino: ' + cest.length + '</strong> (mai usati: spariscono subito; per ' + CESTINO_GIORNI + ' giorni si rimettono com\'erano con ♻️ Recupera; ' +
-        'poi si cancellano per sempre con i loro prezzi, la memoria, il preferito e le foto).<br>' +
-      '<strong>Si archiviano: ' + arch.length + '</strong> (usati: spariscono dalla lista, restano nello storico e dove sono usati; in Preventivi il legame avvisa «articolo archiviato»).</p>' +
+      '<p class="aiuto"><strong>' + esc(TESTO_CESTINO_REGOLA) + '</strong></p>' +
+      '<p><strong>Vanno nel Cestino: ' + cest.length + '</strong> (al massimo prezzi d\'acquisto, mai usati in offerte o contabilità: spariscono subito; per ' + CESTINO_GIORNI + ' giorni si rimettono com\'erano con ♻️ Recupera; ' +
+        'poi si cancellano per sempre con i loro prezzi d\'acquisto, la memoria, il preferito e le foto; nel registro resta la loro copia).<br>' +
+      '<strong>Si archiviano: ' + arch.length + '</strong> (usati in offerte, contabilità, richieste o registri: mai cancellati; spariscono dalla lista, restano nello storico e dove sono usati; in Preventivi il legame avvisa «articolo archiviato»).</p>' +
       (cest.length ? '<h3>🗑️ Nel Cestino (' + cest.length + ')</h3><div class="tabella-wrap"><table class="tab a-schede">' + testa + '<tbody>' + cest.map(riga).join('') + '</tbody></table></div>' : '') +
       (arch.length ? '<h3>🗄️ Si archiviano (' + arch.length + ')</h3><div class="tabella-wrap"><table class="tab a-schede">' + testa + '<tbody>' + arch.map(riga).join('') + '</tbody></table></div>' : '') +
       '<p class="aiuto">Il database ricontrolla tutto quando premi il tasto: se nel frattempo un articolo viene usato, si archivia invece di andare nel cestino.</p>' +
@@ -196,9 +205,9 @@ async function finestraCestino() {
 function htmlCestino(c) {
   if (!c.attivo) return '<p class="aiuto">🗑️ Il Cestino non è ancora attivo nel database (manca RF_34).</p>'
   if (c.errore) return banner('err', esc('Cestino non letto: ' + spiegaErrore(c.errore)))
-  if (!c.righe.length) return '<p class="aiuto">Il Cestino è vuoto. Un articolo eliminato (mai usato) resta qui ' + CESTINO_GIORNI + ' giorni: si rimette com\'era con ♻️ Recupera.</p>'
-  return '<p class="aiuto">Articoli eliminati, mai usati. Con ♻️ Recupera tornano com\'erano (prezzi, memoria, preferito, foto). ' +
-    'Dopo ' + CESTINO_GIORNI + ' giorni si cancellano per sempre, da soli.</p>' +
+  if (!c.righe.length) return '<p class="aiuto">Il Cestino è vuoto. ' + esc(TESTO_CESTINO_REGOLA) + ' Nel Cestino un articolo resta ' + CESTINO_GIORNI + ' giorni: si rimette com\'era con ♻️ Recupera.</p>'
+  return '<p class="aiuto">Articoli eliminati con al massimo prezzi d\'acquisto (mai usati in offerte o contabilità). Con ♻️ Recupera tornano com\'erano (prezzi, memoria, preferito, foto). ' +
+    'Dopo ' + CESTINO_GIORNI + ' giorni si cancellano per sempre, da soli, con i loro prezzi d\'acquisto. ' + esc(TESTO_CESTINO_REGOLA) + '</p>' +
     '<div class="tabella-wrap"><table class="tab a-schede"><thead><tr><th>Articolo</th><th>Fornitore · prezzo</th><th>Nel cestino dal</th><th>Si cancella il</th><th></th></tr></thead><tbody>' +
     c.righe.map(function (x) {
       var a = articoloDaId(x.articolo_id) || {}
@@ -227,7 +236,7 @@ async function recupera(id, bottone) {
     var corpo = el('ce-corpo'); if (corpo) { corpo.innerHTML = htmlCestino(RF.cestino); collegaCestino() }
     var reg = el('ce-registro'); if (reg) htmlRegistroEliminazioni().then(function (h) { var b = el('ce-registro'); if (b) b.innerHTML = h }, function () {})
     if (RF.vista === 'cerca' && typeof elencoCerca === 'function') { elencoCerca(); aggiornaTastoElimina() }
-    if (RF.vista === 'articolo' && typeof disegnaArticolo === 'function') disegnaArticolo(id)
+    if (typeof ridisegnaArticolo === 'function') ridisegnaArticolo(id)   // solo se è ancora la scheda aperta (Fable A5)
   } catch (e) {
     if (bottone) bottone.disabled = false
     html('ce-err', banner('err', esc('Non recuperato: ' + spiegaErrore(e))))
@@ -242,24 +251,31 @@ function svuotaScaduti(mostra) {
   if (ELIMINA.svuotaInCorso) return ELIMINA.svuotaInCorso
   ELIMINA.svuotaInCorso = (async function () {
     try {
-      var s = await conRiprova(function () { return sb.rpc('rf_cestino_scaduti') })
-      if (s.error) { if (funzioneMancante(s.error)) return null; throw s.error }
-      var scaduti = s.data || []
-      if (!scaduti.length) return null
-      var file = []
-      scaduti.forEach(function (x) { (x.file || []).forEach(function (p) { if (file.indexOf(p) < 0) file.push(p) }) })
-      for (var k = 0; k < file.length; k += 100) {
-        var parte = file.slice(k, k + 100)
-        var t = await sb.storage.from(BUCKET_FOTO).remove(parte)
-        if (t.error) throw new Error('foto non tolte dal bucket: ' + spiegaErrore(t.error))
-        var tolti = (t.data || []).map(function (o) { return o.name })
-        var resta = parte.filter(function (p) { return tolti.indexOf(p) < 0 })
-        if (resta.length) throw new Error(resta.length + ' foto non tolte dal bucket (permessi?): riprovo alla prossima apertura')
+      // il database dà al massimo ELIMINA_MAX scaduti per volta (S1): si ripete finché ne dà meno (al massimo 10 giri per apertura)
+      var fatti = []
+      for (var giro = 0; giro < 10; giro++) {
+        var s = await conRiprova(function () { return sb.rpc('rf_cestino_scaduti') })
+        if (s.error) { if (funzioneMancante(s.error)) return null; throw s.error }
+        var scaduti = s.data || []
+        if (!scaduti.length) break
+        var file = []
+        scaduti.forEach(function (x) { (x.file || []).forEach(function (p) { if (file.indexOf(p) < 0) file.push(p) }) })
+        for (var k = 0; k < file.length; k += FOTO_PER_VOLTA) {
+          var parte = file.slice(k, k + FOTO_PER_VOLTA)
+          var t = await sb.storage.from(BUCKET_FOTO).remove(parte)
+          if (t.error) throw new Error('foto non tolte dal bucket: ' + spiegaErrore(t.error))
+          var tolti = (t.data || []).map(function (o) { return o.name })
+          var resta = parte.filter(function (p) { return tolti.indexOf(p) < 0 })
+          if (resta.length) throw new Error(resta.length + ' foto non tolte dal bucket (permessi?): riprovo alla prossima apertura')
+        }
+        var v = await sb.rpc('rf_cestino_svuota', { p_ids: scaduti.map(function (x) { return x.id }) })
+        if (v.error) throw v.error
+        var questi = v.data || []
+        if (questi.length !== scaduti.length) throw new Error('il database ha risposto per ' + questi.length + ' articoli su ' + scaduti.length)
+        fatti = fatti.concat(questi)
+        if (scaduti.length < ELIMINA_MAX) break
       }
-      var v = await sb.rpc('rf_cestino_svuota', { p_ids: scaduti.map(function (x) { return x.id }) })
-      if (v.error) throw v.error
-      var fatti = v.data || []
-      if (fatti.length !== scaduti.length) throw new Error('il database ha risposto per ' + fatti.length + ' articoli su ' + scaduti.length)
+      if (!fatti.length) return null
       await caricaArticoli(true)
       var nc = fatti.filter(function (x) { return x.azione === 'cancellato' }).length, nt = fatti.length - nc
       avvisa(nt ? 'warn' : 'info', '🗑️ Cestino: ' + nc + (nc === 1 ? ' articolo cancellato' : ' articoli cancellati') + ' per sempre (più di ' + CESTINO_GIORNI + ' giorni nel cestino)' +
@@ -276,6 +292,19 @@ function svuotaScaduti(mostra) {
     }
   })()
   return ELIMINA.svuotaInCorso
+}
+
+// v8.1 (Fable A1, RF_37): la storia dell'archivio di un articolo o di un fornitore: chi e quando ha archiviato o ripristinato.
+// Senza RF_37 la tabella non c'è: niente (nessun errore). Zero righe è possibile (mai archiviato). Lo vedono titolare e responsabile.
+var TESTO_STORIA = { archiviato: '📦 archiviato', ripristinato: '↩️ ripristinato' }
+async function htmlStoriaArchivio(tabella, id) {
+  var r = await conRiprova(function () { return sb.from('rf_storia_archivio').select('azione,come,chi_iniziali,quando').eq('tabella', tabella).eq('oggetto_id', id).order('quando', { ascending: false }).limit(20) })
+  if (r.error) return tabellaMancante(r.error) ? '' : banner('warn', esc('Storia dell\'archivio non letta: ' + spiegaErrore(r.error)))
+  var righe = r.data || []
+  if (!righe.length) return ''
+  return '<p class="aiuto">📜 Storia dell\'archivio: ' + righe.map(function (x) {
+    return esc(dataBreve(x.quando)) + ' · ' + esc(x.chi_iniziali) + ' · ' + esc(TESTO_STORIA[x.azione] || x.azione) + (x.come === 'a mano' ? '' : ' (' + esc(x.come) + ')')
+  }).join(' — ') + '</p>'
 }
 
 // Registro delle eliminazioni (nel 🗑️ Cestino; titolare e responsabile). Zero righe è possibile (nessuna eliminazione ancora).

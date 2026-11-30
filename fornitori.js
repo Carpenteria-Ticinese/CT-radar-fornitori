@@ -294,10 +294,15 @@ async function disegnaFornitore(param) {
       }).join('') + '</tbody></table></div></div>' : '') +
 
     '<div class="barra-azioni non-stampare">' +
-      (RF.titolare && r ? '<button type="button" class="btn btn-pericolo" id="fs-archivia">' + (r.archiviato ? '↩️ Ripristina' : '📦 Archivia') + '</button>' : '') +
+      (RF.gestisce && r ? '<button type="button" class="btn btn-pericolo" id="fs-archivia">' + (r.archiviato ? '↩️ Ripristina' : '📦 Archivia') + '</button>' : '') +   // v8.1: titolare e responsabile (RF_37)
       '<div class="spazio"></div>' +
       (k ? '<button type="button" class="btn btn-primario" id="fs-salva">💾 Salva dati d\'acquisto</button>' : '') +
-    '</div>'
+    '</div>' +
+    (RF.gestisce && r ? '<div id="fs-storia-archivio" class="non-stampare"></div>' : '')   // v8.1 (RF_37): chi e quando ha archiviato o ripristinato
+
+  if (el('fs-storia-archivio') && typeof htmlStoriaArchivio === 'function') {
+    htmlStoriaArchivio('rf_fornitori', r.id).then(function (h) { var b = el('fs-storia-archivio'); if (b && RF.param === param) b.innerHTML = h }, function () {})
+  }
 
   el('fs-indietro').addEventListener('click', function () { vai('fornitori') })
   v.querySelectorAll('[data-doc]').forEach(function (b) { b.addEventListener('click', function () { apriDocumento(b.dataset.doc) }) })
@@ -362,7 +367,9 @@ async function disegnaFornitore(param) {
       r.archiviato ? '↩️ Ripristina' : '📦 Archivia', !r.archiviato)
     if (!ok) return
     var u = await sb.from('rf_fornitori').update({ archiviato: !r.archiviato }).eq('id', r.id).select('id')
-    if (u.error) return avvisa('err', esc('Non riuscito: ' + spiegaErrore(u.error)))
+    if (u.error) return avvisa('err', esc('Non riuscito: ' + spiegaArchivia(u.error)))
+    // v8.1 (come per l'articolo): il database può non cambiare niente senza dare errore (permesso): mai «Archiviato» in quel caso
+    if (!u.data || !u.data.length) return avvisa('err', 'Non riuscito: il database non ha cambiato niente (forse manca il permesso). Il fornitore è rimasto com\'era.')
     await caricaFornitori(true); await caricaArticoli(true)
     toast(r.archiviato ? '↩️ Ripristinato' : '📦 Archiviato')
     disegnaFornitore(param)

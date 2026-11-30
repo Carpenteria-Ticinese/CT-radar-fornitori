@@ -79,6 +79,13 @@ function spiegaErrore(e) {
   if (/statement timeout/i.test(m)) return 'il database ci mette troppo a rispondere: riprova fra un minuto.'
   return m
 }
+// v8.1 (Fable A1, RF_37): 📦 Archivia / ↩️ Ripristina anche del responsabile. Finché il database ha la regola vecchia
+// (rf_t_archivia: solo il titolare) lo rifiuta: si dice in chiaro perché, mai solo «Non riuscito».
+function spiegaArchivia(e) {
+  var m = String((e && (e.message || e.details)) || '')
+  if (/Solo il titolare può archiviare/i.test(m) && !RF.titolare) return 'manca ancora un cambio al database: per ora archivia o ripristina il titolare.'
+  return spiegaErrore(e)
+}
 function oraISO() { return new Date().toISOString() }
 // Valore per <input type="date">: sempre AAAA-MM-GG
 function dataInput(x) {
@@ -132,7 +139,7 @@ async function login(ev) {
 
 async function esci() {
   try { await sb.auth.signOut() } catch (_) { /* si esce comunque */ }
-  RF.utente = null; RF.ruolo = null; RF.titolare = false
+  RF.utente = null; RF.ruolo = null; RF.titolare = false; RF.gestisce = false
   RF.articoli = []; RF.fornitori = []; RF.catalogo = { fornitori: {}, errore: null }
   RF.caricato = { base: false, articoli: false, fornitori: false }
   mostraLogin('')
@@ -152,6 +159,7 @@ async function entra() {
     return
   }
   RF.titolare = RF.ruolo === 'titolare'
+  RF.gestisce = RF.titolare || RF.ruolo === 'responsabile'   // v8.1: Gianni (responsabile) come il titolare: archivia, ripristina, «Mostra archiviati» (Umberto 24.11 e 27.11; RF_37)
   el('menu-impostazioni').hidden = !RF.titolare
   el('topbar-utente').textContent = (s.user.email || '') + ' · ' + RF.ruolo
   mostraPagina('app')
@@ -437,6 +445,7 @@ function vaiDaIndirizzo() {
 }
 function mostraVista(vista, param) {
   RF.vista = vista
+  RF.param = param   // v8.1 (Fable A5): quale articolo è aperto; una scheda si ridisegna solo se è ancora quella aperta
   RF.modificato = false
   VISTE.forEach(function (v) { el('vista-' + v).hidden = (v !== vista) })
   var menu = MENU_DI[vista] || vista

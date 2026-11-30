@@ -28,7 +28,7 @@ async function disegnaCerca() {
     '</div>' +
     '<div class="gruppo-btn" style="margin-bottom:8px">' +
       '<label class="scelta"><input type="checkbox" id="c-verificare"' + (CERCA.soloVerificare ? ' checked' : '') + '> Solo «Da verificare» <span id="c-n-verificare"></span></label>' +
-      (RF.titolare ? '<label class="scelta"><input type="checkbox" id="c-archiviati"' + (CERCA.archiviati ? ' checked' : '') + '> Mostra archiviati <span id="c-n-archiviati"></span></label>' : '') +
+      (RF.gestisce ? '<label class="scelta"><input type="checkbox" id="c-archiviati"' + (CERCA.archiviati ? ' checked' : '') + '> Mostra archiviati <span id="c-n-archiviati"></span></label>' : '') +
     '</div>' +
     '<div id="c-catalogo">' + bannerCatalogo() + '</div>' +
     '<div id="c-tasse">' + bannerTasse() + '</div>' +
@@ -184,6 +184,11 @@ async function elencoCerca() {
 // SCHEDA ARTICOLO
 // ═════════════════════════════════════════════════════════════════════════════
 var SCHEDA_CATENA = {}   // v8.0: { id prezzo: sostituito_da } dell'articolo aperto, per la tassa dentro le versioni nuove
+// v8.1 (Fable A5): dopo un salvataggio la scheda si ridisegna SOLO se è ancora aperta. Prima: chi nel frattempo era passato a un altro
+// articolo si ritrovava sotto gli occhi la scheda vecchia (e un tasto premuto lì finiva sull'articolo sbagliato).
+function ridisegnaArticolo(id) {
+  if (RF.vista === 'articolo' && RF.param === id) return disegnaArticolo(id)
+}
 async function disegnaArticolo(id) {
   if (!(await caricaBase()) || !(await caricaArticoli()) || !(await caricaTasse())) return
   var a = articoloDaId(id)
@@ -293,15 +298,19 @@ async function disegnaArticolo(id) {
         '<button type="button" class="btn" id="a-grafico">📊 Grafico dei prezzi</button>' +
         '<button type="button" class="btn" id="a-preferito">⭐ Cambia preferito</button>' +
         '<button type="button" class="btn" id="a-manuale">✍️ Prezzo a mano</button>' +
-        (RF.titolare && !a.nel_cestino ? '<button type="button" class="btn btn-pericolo" id="a-archivia">' + (art.archiviato ? '↩️ Ripristina' : '📦 Archivia') + '</button>' : '') +   // v8.1: nel Cestino solo ♻️ Recupera
+        (RF.gestisce && !a.nel_cestino ? '<button type="button" class="btn btn-pericolo" id="a-archivia">' + (art.archiviato ? '↩️ Ripristina' : '📦 Archivia') + '</button>' : '') +   // v8.1: nel Cestino solo ♻️ Recupera; titolare e responsabile (RF_37)
       '</div><div class="spazio"></div>' +
       '<button type="button" class="btn btn-primario" id="a-modifica">✏️ Modifica</button>' +
-    '</div>'
+    '</div>' +
+    (RF.gestisce ? '<div id="a-storia-archivio" class="non-stampare"></div>' : '')   // v8.1 (RF_37): chi e quando ha archiviato o ripristinato
 
   disegnaFoto(art, foto, fotoPerse)
+  if (el('a-storia-archivio') && typeof htmlStoriaArchivio === 'function') {
+    htmlStoriaArchivio('rf_articoli', art.id).then(function (h) { var b = el('a-storia-archivio'); if (b && RF.param === art.id) b.innerHTML = h }, function () {})
+  }
   collegaProve(v)
   collegaBannerTasse(v)
-  if (el('a-assegna-tassa')) el('a-assegna-tassa').addEventListener('click', function () { finestraAssegnaTassa(art, function () { disegnaArticolo(art.id) }) })
+  if (el('a-assegna-tassa')) el('a-assegna-tassa').addEventListener('click', function () { finestraAssegnaTassa(art, function () { ridisegnaArticolo(art.id) }) })
   v.querySelectorAll('[data-cambia]').forEach(function (b) {
     b.addEventListener('click', function () {
       var p = tutti.filter(function (x) { return x.id === b.dataset.cambia })[0]
@@ -319,7 +328,7 @@ async function disegnaArticolo(id) {
   el('a-preferito').addEventListener('click', function () { finestraPreferito(art, prezzi) })
   el('a-manuale').addEventListener('click', function () { finestraPrezzoManuale(art) })
   el('a-modifica').addEventListener('click', function () {
-    finestraArticolo(art, function () { disegnaArticolo(art.id) }, prezzi.length > 0)
+    finestraArticolo(art, function () { ridisegnaArticolo(art.id) }, prezzi.length > 0)
   })
   if (el('a-recupera')) el('a-recupera').addEventListener('click', function () { recupera(art.id, el('a-recupera')) })
   if (el('a-archivia')) el('a-archivia').addEventListener('click', async function () {
@@ -329,11 +338,11 @@ async function disegnaArticolo(id) {
       art.archiviato ? '↩️ Ripristina' : '📦 Archivia', !art.archiviato)
     if (!ok) return
     var u = await sb.from('rf_articoli').update({ archiviato: !art.archiviato }).eq('id', art.id).select('id')
-    if (u.error) return avvisa('err', esc('Non riuscito: ' + spiegaErrore(u.error)))
+    if (u.error) return avvisa('err', esc('Non riuscito: ' + spiegaArchivia(u.error)))
     if (!u.data || !u.data.length) return avvisa('err', 'Non riuscito: nessuna riga modificata (permessi?).')
     await caricaArticoli(true)
     toast(art.archiviato ? '↩️ Ripristinato' : '📦 Archiviato')
-    disegnaArticolo(art.id)
+    ridisegnaArticolo(art.id)
   })
 }
 
@@ -550,7 +559,7 @@ function finestraConfermaPrezzo(p, art) {
       f.chiudi()
       await caricaArticoli(true)
       toast('✅ Prezzo confermato')
-      disegnaArticolo(art.id)
+      ridisegnaArticolo(art.id)
     } catch (e) {
       html(f.q('#cf-err'), banner('err', esc('Non riuscito: ' + spiegaErrore(e))))
       b.disabled = false
@@ -611,7 +620,7 @@ async function disegnaFoto(art, foto, perse) {
     b.addEventListener('click', async function () {
       var r = await sb.rpc('rf_foto_principale', { p_foto: b.dataset.principale })
       if (r.error) return avvisa('err', esc('Non riuscito: ' + spiegaErrore(r.error)))
-      await caricaArticoli(true); disegnaArticolo(art.id)
+      await caricaArticoli(true); ridisegnaArticolo(art.id)
     })
   })
   box.querySelectorAll('[data-nascondi]').forEach(function (b) {
@@ -619,7 +628,7 @@ async function disegnaFoto(art, foto, perse) {
       if (!(await conferma('Togli foto', 'La foto non si vede più nella scheda. Il file NON viene cancellato.', '🙈 Togli'))) return
       var r = await sb.from('rf_foto_articolo').update({ archiviata: true, principale: false }).eq('id', b.dataset.nascondi).select('id')
       if (r.error) return avvisa('err', esc('Non riuscito: ' + spiegaErrore(r.error)))
-      await caricaArticoli(true); disegnaArticolo(art.id)
+      await caricaArticoli(true); ridisegnaArticolo(art.id)
     })
   })
 }
@@ -647,7 +656,7 @@ async function caricaFoto(art, files, primaFoto, sopraCatalogo) {
     }
     await caricaArticoli(true)
     toast('📷 Foto caricata')
-    disegnaArticolo(art.id)
+    ridisegnaArticolo(art.id)
   } catch (e) {
     html(stato, banner('err', esc('Foto non caricata: ' + spiegaErrore(e))))
   }
@@ -731,7 +740,7 @@ function finestraPreferito(art, prezzi) {
           var r = await sb.from('rf_preferiti').upsert({ articolo_id: art.id, fornitore_id: sel.value }, { onConflict: 'articolo_id' })
           b.disabled = false
           if (r.error) return toast('Non salvato: ' + spiegaErrore(r.error))
-          f.chiudi(); await caricaArticoli(true); toast('⭐ Preferito salvato'); disegnaArticolo(art.id)
+          f.chiudi(); await caricaArticoli(true); toast('⭐ Preferito salvato'); ridisegnaArticolo(art.id)
         } }
     ]
   })
@@ -884,7 +893,7 @@ function finestraPrezzoManuale(art) {
           ? [{ articolo_id: art.id, fornitore_id: fid }] : []
       } })
       if (r.error) throw r.error
-      f.chiudi(); await caricaArticoli(true); toast('💾 Prezzo salvato'); disegnaArticolo(art.id)
+      f.chiudi(); await caricaArticoli(true); toast('💾 Prezzo salvato'); ridisegnaArticolo(art.id)
     } catch (e) {
       b.disabled = false
       html(f.q('#m-err'), banner('err', esc('Non salvato: ' + spiegaErrore(e))))
@@ -1003,7 +1012,7 @@ function finestraCambiaPrezzo(p, art) {
       } })
       if (r.error) throw r.error
       f.sporca = false
-      f.chiudi(); await caricaArticoli(true); toast('💾 Prezzo cambiato: il vecchio resta nello storico'); disegnaArticolo(art.id)
+      f.chiudi(); await caricaArticoli(true); toast('💾 Prezzo cambiato: il vecchio resta nello storico'); ridisegnaArticolo(art.id)
     } catch (e) {
       b.disabled = false
       html(f.q('#cp-err'), banner('err', esc('Non salvato: ' + spiegaErrore(e))))
