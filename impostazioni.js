@@ -71,7 +71,7 @@ async function disegnaImpostazioni() {
     if (!s || !n) return toast('Scrivi sigla e nome.')
     var r = await sb.from('rf_unita').insert({ sigla: s, nome: n, ordine: (RF.unita.length + 1) * 10 })
     if (r.error) return avvisa('err', esc('Non aggiunta: ' + spiegaGestione(r.error)))
-    el('im-u-sigla').value = ''; el('im-u-nome').value = ''
+    el('im-u-sigla').value = ''; el('im-u-nome').value = ''; RF.modificato = false   // aggiunta = salvata: uscendo niente «non li hai salvati»
     await caricaBase(true); disegnaUnitaCat(); toast('＋ Unità aggiunta')
   })
   el('im-c-agg').addEventListener('click', async function () {
@@ -79,7 +79,7 @@ async function disegnaImpostazioni() {
     if (!n) return toast('Scrivi il nome della categoria.')
     var r = await sb.from('rf_categorie').insert({ nome: n, gruppo: el('im-c-gruppo').value, ordine: (RF.categorie.length + 1) * 10 })
     if (r.error) return avvisa('err', esc('Non aggiunta: ' + spiegaGestione(r.error)))
-    el('im-c-nome').value = ''
+    el('im-c-nome').value = ''; RF.modificato = false   // aggiunta = salvata: uscendo niente «non li hai salvati»
     await caricaBase(true); disegnaUnitaCat(); toast('＋ Categoria aggiunta')
   })
   spazio(); costi(); archiviati()
@@ -126,7 +126,7 @@ function disegnaUnitaCat() {
   async function agg(tab, chiave, valore, dati) {
     var r = await sb.from(tab).update(dati).eq(chiave, valore).select(chiave)
     if (r.error || !r.data || !r.data.length) return avvisa('err', esc('Non salvato: ' + spiegaGestione(r.error || 'nessuna riga')))
-    await caricaBase(true); disegnaUnitaCat(); toast('💾 Salvato')
+    RF.modificato = false; await caricaBase(true); disegnaUnitaCat(); toast('💾 Salvato')
   }
   document.querySelectorAll('[data-unome]').forEach(function (i) { i.addEventListener('change', function () { agg('rf_unita', 'sigla', i.dataset.unome, { nome: i.value.trim() }) }) })
   document.querySelectorAll('[data-uarch]').forEach(function (b) { b.addEventListener('click', function () {
