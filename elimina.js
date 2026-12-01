@@ -55,18 +55,22 @@ function tastoElimina() {
 // 8.1.2: altezza vera della barra in basso (a 320 px va su due righe): style.css tiene il messaggio a comparsa SOPRA la barra, mai sopra i tasti,
 // e lascia sotto la lista lo stesso spazio della barra (l'ultima riga e «Mostra altri» mai coperti).
 // Si rimisura quando cambia la finestra (telefono girato) e quando cambia la barra stessa (scritte più grandi: ResizeObserver).
+// Stessa misura per la barra della scheda articolo (Grafico … Modifica, sul telefono fino a 5 righe): style.css lascia sotto la scheda
+// lo spazio della sua barra, così la fine di «📜 Storico dei prezzi» non resta coperta. Le regole valgono solo per la vista aperta.
 var _osservaBarraElimina = null
 function misuraBarraElimina() {
   var b = document.querySelector('.barra-elimina')
   var h = b ? Math.ceil(b.getBoundingClientRect().height) : 0
   if (h > 0) document.documentElement.style.setProperty('--barra-elimina-h', h + 'px')
+  var s = document.querySelector('#vista-articolo .barra-azioni')
+  var hs = s ? Math.ceil(s.getBoundingClientRect().height) : 0
+  if (hs > 0) document.documentElement.style.setProperty('--barra-scheda-h', hs + 'px')
 }
 function osservaBarraElimina() {
   if (!window.ResizeObserver) return
   if (!_osservaBarraElimina) _osservaBarraElimina = new ResizeObserver(misuraBarraElimina)
   _osservaBarraElimina.disconnect()
-  var b = document.querySelector('.barra-elimina')
-  if (b) _osservaBarraElimina.observe(b)
+  document.querySelectorAll('.barra-elimina, #vista-articolo .barra-azioni').forEach(function (b) { _osservaBarraElimina.observe(b) })
 }
 window.addEventListener('resize', misuraBarraElimina)
 

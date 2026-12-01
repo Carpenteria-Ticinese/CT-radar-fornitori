@@ -304,6 +304,7 @@ async function disegnaArticolo(id) {
     '</div>' +
     (RF.gestisce ? '<div id="a-storia-archivio" class="non-stampare"></div>' : '')   // v8.1 (RF_37): chi e quando ha archiviato o ripristinato
 
+  if (typeof misuraBarraElimina === 'function') { misuraBarraElimina(); osservaBarraElimina() }   // 8.1.2: spazio sotto la scheda = altezza vera della sua barra
   disegnaFoto(art, foto, fotoPerse)
   if (el('a-storia-archivio') && typeof htmlStoriaArchivio === 'function') {
     htmlStoriaArchivio('rf_articoli', art.id).then(function (h) { var b = el('a-storia-archivio'); if (b && RF.param === art.id) b.innerHTML = h }, function () {})

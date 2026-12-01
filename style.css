@@ -363,6 +363,14 @@ details#cv-rotolo summary { cursor: pointer; min-height: 44px; display: flex; al
 
 /* 8.1.2: con la barra di «Elimina» in basso il messaggio a comparsa (toast) sta SOPRA la barra, mai sopra i tasti (a 320 px la barra va su due righe),
    e sotto la lista c'è lo spazio della barra + 32 px (l'ultima riga e «Mostra altri» mai coperti, anche con la barra alta).
-   --barra-elimina-h = altezza vera della barra, la misura elimina.js; 150px finché non è misurata. */
-body:has(.barra-elimina) #toast { bottom: calc(max(var(--barra), var(--barra-elimina-h, 150px)) + 12px); }
-body:has(.barra-elimina) main { padding-bottom: calc(max(var(--barra), var(--barra-elimina-h, 150px)) + 32px); }
+   --barra-elimina-h = altezza vera della barra, la misura elimina.js; 150px finché non è misurata.
+   Valgono SOLO con Cerca aperta (la barra resta nella pagina, nascosta, quando si apre la scheda) e lo spazio non scende mai sotto quello di prima.
+   Scheda articolo: lo spazio sotto è l'altezza vera della sua barra (--barra-scheda-h, misurata da elimina.js) + 32 px, mai meno di prima. */
+body:has(#vista-cerca:not([hidden]) .barra-elimina) #toast { bottom: calc(max(var(--barra), var(--barra-elimina-h, 150px)) + 12px); }
+body:has(#vista-cerca:not([hidden]) .barra-elimina) main { padding-bottom: calc(max(var(--barra), var(--barra-elimina-h, 150px)) + 32px); }
+body:has(#vista-articolo:not([hidden]) .barra-azioni) main { padding-bottom: calc(max(var(--barra), var(--barra-scheda-h, 0px)) + 32px); }
+body:has(#vista-articolo:not([hidden]) .barra-azioni) #toast { bottom: calc(max(var(--barra), var(--barra-scheda-h, 0px)) + 12px); }
+@media (max-width: 600px) {
+  body:has(#vista-cerca:not([hidden]) .barra-elimina) main { padding-bottom: max(190px, calc(var(--barra-elimina-h, 150px) + 32px)); }
+  body:has(#vista-articolo:not([hidden]) .barra-azioni) main { padding-bottom: max(190px, calc(var(--barra-scheda-h, 0px) + 32px)); }
+}
