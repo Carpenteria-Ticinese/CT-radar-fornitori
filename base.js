@@ -88,10 +88,22 @@ function spiegaArchivia(e) {
 }
 // v8.1 (Fable R4, RF_37): Impostazioni e tasse anche del responsabile. Finché il database ha le regole vecchie («solo il titolare») le rifiuta:
 // al responsabile si dice in chiaro perché (mai solo «non hai il permesso»).
+// Fable B2: «manca ancora un cambio al database» SOLO se il cambio manca davvero: o il database risponde con la sua frase vecchia
+// («… solo il titolare …»), o un rifiuto generico (permessi, zero righe) quando la storia dell'archivio di RF_37 non c'è (RF.rf37 === false).
+// Con RF_37 applicato un rifiuto di permessi è un vero errore di permessi: si dice così.
 function spiegaGestione(e) {
   var m = String((e && (e.message || e.details)) || e || '')
-  if (!RF.titolare && /solo il titolare|row-level security|permission denied|insufficient_privilege|nessuna riga|non ha cambiato/i.test(m)) return 'manca ancora un cambio al database: per ora lo fa il titolare.'
+  if (!RF.titolare && /solo il titolare/i.test(m)) return 'manca ancora un cambio al database: per ora lo fa il titolare.'
+  if (!RF.titolare && RF.rf37 === false && /row-level security|permission denied|insufficient_privilege|nessuna riga|non ha cambiato/i.test(m)) return 'manca ancora un cambio al database: per ora lo fa il titolare.'
   return spiegaErrore(e)
+}
+// RF_37 c'è? (la tabella della storia dell'archivio). Solo per il responsabile, una volta all'entrata; null = non ancora saputo.
+function controllaRF37() {
+  RF.rf37 = null
+  if (RF.titolare) return
+  sb.from('rf_storia_archivio').select('id', { count: 'exact', head: true }).limit(1).then(function (r) {
+    RF.rf37 = r.error ? (typeof tabellaMancante === 'function' && tabellaMancante(r.error) ? false : null) : true
+  }, function () { RF.rf37 = null })
 }
 function oraISO() { return new Date().toISOString() }
 // Valore per <input type="date">: sempre AAAA-MM-GG
@@ -167,6 +179,7 @@ async function entra() {
   }
   RF.titolare = RF.ruolo === 'titolare'
   RF.gestisce = RF.titolare || RF.ruolo === 'responsabile'   // v8.1: Gianni (responsabile) come il titolare: archivia, ripristina, «Mostra archiviati» (Umberto 24.11 e 27.11; RF_37)
+  controllaRF37()
   el('menu-impostazioni').hidden = !RF.gestisce   // v8.1 (Fable R4): ⚙️ Impostazioni anche a Gianni (RF_37)
   el('topbar-utente').textContent = (s.user.email || '') + ' · ' + RF.ruolo
   mostraPagina('app')

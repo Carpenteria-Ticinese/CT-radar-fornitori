@@ -264,7 +264,7 @@ async function disegnaFornitore(param) {
       // (solo per un fornitore che ha già la sua scheda: uno nuovo nasce con il valore di base del database, con RF_33 acceso)
       (RF.tasse && RF.tasse.attive && r ? '<label class="scelta"><input type="checkbox" id="fs-tasse"' + (RF.tasse.rigaPrima[r.id] ? ' checked' : '') + (RF.gestisce ? '' : ' disabled') +
         '> 🧾 Tasse (CO2, ambiente…): la riga della tassa va all\'articolo subito sopra' + (RF.gestisce ? '' : ' — la cambia solo il titolare') + '</label>' +
-        '<div class="aiuto">Acceso: all\'import la tassa si somma da sola all\'articolo sopra; resta gialla «tassa da assegnare» solo se non è chiaro (sopra non c\'è un articolo, due tasse di fila, unità diversa). Spento: sempre gialla, sceglie il titolare.</div>' : '') +
+        '<div class="aiuto">Acceso: all\'import la tassa si somma da sola all\'articolo sopra; resta gialla «tassa da assegnare» solo se non è chiaro (sopra non c\'è un articolo, due tasse di fila, unità diversa). Spento: sempre gialla, sceglie il titolare o il responsabile.</div>' : '') +
       '<label for="fs-trasporto">Note sul trasporto</label><input id="fs-trasporto" value="' + esc((r && r.note_trasporto) || '') + '">' +
       '<label for="fs-note">Note</label><textarea id="fs-note" rows="4">' + esc((r && r.note) || '') + '</textarea>' +
       (r ? '<p class="aiuto">Creato: ' + esc(RFC.timbro(r.creato_iniziali, r.creato_il)) + (r.modificato_il ? ' · modificato: ' + esc(RFC.timbro(r.modificato_iniziali, r.modificato_il)) : '') + '</p>' : '') +

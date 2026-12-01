@@ -13,7 +13,7 @@
 
 'use strict'
 
-var ELIMINA = { scelti: {}, svuotaInCorso: null }   // id articolo → true
+var ELIMINA = { scelti: {}, svuotaInCorso: null, cestinoAperto: false }   // id articolo → true; cestinoAperto: una finestra sola (Fable M2)
 var CESTINO_GIORNI = 30                            // solo per i testi: le date vere (scade_il) le scrive il database
 // Fable 30.11 (S1): il database guarda dove sono usati gli articoli leggendo TUTTE le offerte, versioni e cataloghi di Preventivi: con più
 // di 20 articoli insieme rischierebbe il limite di tempo (8 s). Lo stesso numero è nel database (RF_34). Le foto del Cestino si tolgono
@@ -190,14 +190,22 @@ async function finestraElimina() {
 }
 
 // ── 🗑️ Cestino: elenco, ♻️ Recupera, registro ─────────────────────────────────
+// Fable M2: la finestra si apre SUBITO («⏳ Controllo gli articoli scaduti…») mentre si cancellano gli scaduti (può durare: ~2,5 s a foto);
+// un secondo clic non apre una seconda finestra.
 async function finestraCestino() {
-  if (!puoEliminare()) return
-  if (!(await sessioneValida())) return
-  await svuotaScaduti(true)
+  if (!puoEliminare() || ELIMINA.cestinoAperto) return
+  ELIMINA.cestinoAperto = true
+  var f
+  try {
+    if (!(await sessioneValida())) { ELIMINA.cestinoAperto = false; return }
+    f = apriFinestra({ titolo: '🗑️ Cestino', larga: true,
+      html: '<div id="ce-corpo"><div class="caricamento">⏳ Controllo gli articoli scaduti…</div><div id="ce-err"></div></div><h3>📜 Registro delle eliminazioni</h3><div id="ce-registro" class="caricamento">⏳</div>',
+      pulsanti: [{ testo: 'Chiudi', azione: function (x) { x.chiudi() } }], allaChiusura: function () { ELIMINA.cestinoAperto = false } })
+    await svuotaScaduti(true)
+  } catch (e) { ELIMINA.cestinoAperto = false; throw e }
   var c = RF.cestino || { attivo: false, righe: [] }
-  var f = apriFinestra({ titolo: '🗑️ Cestino', larga: true, html: '<div id="ce-corpo">' + htmlCestino(c) + '</div><h3>📜 Registro delle eliminazioni</h3><div id="ce-registro" class="caricamento">⏳</div>',
-    pulsanti: [{ testo: 'Chiudi', azione: function (x) { x.chiudi() } }] })
-  collegaCestino()
+  var corpo = el('ce-corpo')
+  if (corpo) { var err = el('ce-err') ? el('ce-err').innerHTML : ''; corpo.innerHTML = err + htmlCestino(c); collegaCestino() }
   htmlRegistroEliminazioni().then(function (h) { var b = el('ce-registro'); if (b) { b.classList.remove('caricamento'); b.innerHTML = h } },
     function (e) { var b = el('ce-registro'); if (b) { b.classList.remove('caricamento'); b.innerHTML = banner('err', esc('Registro non letto: ' + spiegaErrore(e))) } })
   return f
