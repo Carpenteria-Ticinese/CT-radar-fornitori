@@ -52,10 +52,19 @@ function tastoElimina() {
     '<button type="button" class="btn btn-pericolo btn-elimina-grande" id="c-elimina">🗑️ Elimina i selezionati (' + n + ')</button></div>'
 }
 
+// 8.1.2: altezza vera della barra in basso (a 320 px va su due righe): style.css tiene il messaggio a comparsa SOPRA la barra, mai sopra i tasti
+function misuraBarraElimina() {
+  var b = document.querySelector('.barra-elimina')
+  var h = b ? Math.ceil(b.getBoundingClientRect().height) : 0
+  if (h > 0) document.documentElement.style.setProperty('--barra-elimina-h', h + 'px')
+}
+window.addEventListener('resize', misuraBarraElimina)
+
 function aggiornaTastoElimina() {
   var box = el('c-elimina-box')
   if (!box) return
   box.innerHTML = tastoElimina()
+  misuraBarraElimina()
   if (el('c-elimina')) el('c-elimina').addEventListener('click', function () { finestraElimina().catch(function (e) { avvisa('err', esc('Non riuscito: ' + spiegaErrore(e))) }) })
   if (el('c-cestino')) el('c-cestino').addEventListener('click', function () { finestraCestino().catch(function (e) { avvisa('err', esc('Cestino non aperto: ' + spiegaErrore(e))) }) })
   if (el('c-togli-scelta')) el('c-togli-scelta').addEventListener('click', function () {
