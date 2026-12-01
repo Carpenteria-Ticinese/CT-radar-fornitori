@@ -101,7 +101,8 @@ function spiegaGestione(e) {
 function controllaRF37() {
   RF.rf37 = null
   if (RF.titolare) return
-  sb.from('rf_storia_archivio').select('id', { count: 'exact', head: true }).limit(1).then(function (r) {
+  // lettura normale (non HEAD): con HEAD il database non manda il codice «tabella mancante» (giro 8, 1.12)
+  sb.from('rf_storia_archivio').select('id').limit(1).then(function (r) {
     RF.rf37 = r.error ? (typeof tabellaMancante === 'function' && tabellaMancante(r.error) ? false : null) : true
   }, function () { RF.rf37 = null })
 }
