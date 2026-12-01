@@ -355,3 +355,8 @@ details#cv-rotolo summary { cursor: pointer; min-height: 44px; display: flex; al
   .riga-scelta .spunta { flex: 0 0 auto; flex-direction: row; justify-content: flex-start; gap: 10px; padding: 6px 12px; border-bottom: 0; border-radius: 10px 10px 0 0; font-size: 15px; }
   .riga-scelta .riga { border-top-left-radius: 0; border-top-right-radius: 0; }
 }
+
+/* 8.1.1: barra di «🗑️ Elimina i selezionati» ferma in basso (Cerca, con 1 o più articoli scelti); a capo sul telefono, tasti grandi per i guanti */
+.barra-elimina { flex-wrap: wrap; justify-content: flex-end; }
+.barra-elimina .btn { flex: 1 1 150px; max-width: 360px; min-height: 52px; font-size: 18px; white-space: normal; text-align: center; line-height: 1.2; }
+.barra-elimina .btn-elimina-grande { background: #fff5f5; font-weight: 700; }

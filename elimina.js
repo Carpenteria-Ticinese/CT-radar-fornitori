@@ -40,12 +40,16 @@ function rigaConSpunta(a, rigaHtml) {
     '<span>Scegli</span></label>' + rigaHtml + '</div>'
 }
 
+// 8.1.1 (Umberto 1.12): con 1 o più articoli scelti «🗑️ Elimina i selezionati (N)» e «↩️ Togli la selezione» stanno in una barra FERMA IN BASSO
+// (sempre visibile mentre si scorre la lista); con 0 scelti il tasto spento resta in alto come prima e non c'è nessuna barra in più.
 function tastoElimina() {
   if (!puoEliminare()) return ''
   var n = nScelti(), nc = (RF.cestino && RF.cestino.righe ? RF.cestino.righe.length : 0)
-  return '<button type="button" class="btn btn-pericolo" id="c-elimina"' + (n ? '' : ' disabled') + '>🗑️ Elimina i selezionati (' + n + ')</button>' +
-    (n ? '<button type="button" class="btn" id="c-togli-scelta">↩️ Togli la selezione</button>' : '') +
-    '<button type="button" class="btn" id="c-cestino">🗑️ Cestino (' + nc + ')</button>'
+  var cestino = '<button type="button" class="btn" id="c-cestino">🗑️ Cestino (' + nc + ')</button>'
+  if (!n) return '<button type="button" class="btn btn-pericolo" id="c-elimina" disabled>🗑️ Elimina i selezionati (0)</button>' + cestino
+  return cestino + '<div class="barra-azioni barra-elimina non-stampare" role="region" aria-label="Articoli scelti">' +
+    '<button type="button" class="btn" id="c-togli-scelta">↩️ Togli la selezione</button>' +
+    '<button type="button" class="btn btn-pericolo btn-elimina-grande" id="c-elimina">🗑️ Elimina i selezionati (' + n + ')</button></div>'
 }
 
 function aggiornaTastoElimina() {
