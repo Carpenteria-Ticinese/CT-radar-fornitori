@@ -361,6 +361,8 @@ details#cv-rotolo summary { cursor: pointer; min-height: 44px; display: flex; al
 .barra-elimina .btn { flex: 1 1 150px; max-width: 360px; min-height: 52px; font-size: 18px; white-space: normal; text-align: center; line-height: 1.2; }
 .barra-elimina .btn-elimina-grande { background: #fff5f5; font-weight: 700; }
 
-/* 8.1.2: con la barra di «Elimina» in basso il messaggio a comparsa (toast) sta SOPRA la barra, mai sopra i tasti (a 320 px la barra va su due righe).
+/* 8.1.2: con la barra di «Elimina» in basso il messaggio a comparsa (toast) sta SOPRA la barra, mai sopra i tasti (a 320 px la barra va su due righe),
+   e sotto la lista c'è lo spazio della barra + 32 px (l'ultima riga e «Mostra altri» mai coperti, anche con la barra alta).
    --barra-elimina-h = altezza vera della barra, la misura elimina.js; 150px finché non è misurata. */
 body:has(.barra-elimina) #toast { bottom: calc(max(var(--barra), var(--barra-elimina-h, 150px)) + 12px); }
+body:has(.barra-elimina) main { padding-bottom: calc(max(var(--barra), var(--barra-elimina-h, 150px)) + 32px); }
