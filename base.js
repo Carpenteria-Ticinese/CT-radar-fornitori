@@ -724,6 +724,7 @@ function misuraSchermi() {
   var w = window.innerWidth, s = (window.screen && Number(screen.width)) || 0
   var piuDiUno = s > 0 && w > s + 100
   var r = document.documentElement
+  if (!r || !r.classList) return   // prove senza pagina (node)
   r.classList.toggle('due-schermi', w >= 2600 || piuDiUno)
   if (piuDiUno && s < 1800) r.style.setProperty('--larghezza', s + 'px')
   else r.style.removeProperty('--larghezza')

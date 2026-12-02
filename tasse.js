@@ -230,7 +230,7 @@ async function finestraAssegnaTassa(art, dopo) {
       { testo: '✅ È già dentro', azione: function (f) { esegui(f, 'dentro') } }
     ].concat(maiSomma ? [] : [{ testo: '➕ Somma la tassa', classe: 'btn-primario', azione: function (f) { esegui(f, 'somma') } }])
   })
-  if (molti) {
+  if (molti && fin && fin.q && fin.q('#at-cerca')) {
     var tutteVisibili = false
     var filtra = function () {
       var testo = String(fin.q('#at-cerca').value || '').trim().toLowerCase(), n = 0, mostrate = 0
