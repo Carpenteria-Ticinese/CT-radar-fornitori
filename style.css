@@ -24,6 +24,7 @@
   --radius:     10px;
   --shadow:     0 1px 3px rgba(0,0,0,.10), 0 1px 2px rgba(0,0,0,.06);
   --barra:      64px;
+  --larghezza: 1800px;   /* 8.1.3: larghezza massima del contenuto e delle barre in basso (prima 1180 px) */
 }
 
 *, *::before, *::after { box-sizing: border-box; }
@@ -84,7 +85,7 @@ a { color: var(--primary-dk); }
 #menu button[aria-current="page"] { background: var(--primary-lt); color: var(--primary-dk); font-weight: 700; }
 #menu button:focus-visible { outline: 3px solid var(--primary); outline-offset: 1px; }
 
-main { max-width: 1180px; margin: 0 auto; padding: 16px 16px calc(var(--barra) + 32px); }
+main { max-width: var(--larghezza); margin: 0 auto; padding: 16px 16px calc(var(--barra) + 32px); }   /* 8.1.3: era 1180 px fissi */
 
 /* ── Pulsanti ─────────────────────────────────────────────────────────── */
 .btn {
@@ -374,3 +375,27 @@ body:has(#vista-articolo:not([hidden]) .barra-azioni) #toast { bottom: calc(max(
   body:has(#vista-cerca:not([hidden]) .barra-elimina) main { padding-bottom: max(190px, calc(var(--barra-elimina-h, 150px) + 32px)); }
   body:has(#vista-articolo:not([hidden]) .barra-azioni) main { padding-bottom: max(190px, calc(var(--barra-scheda-h, 0px) + 32px)); }
 }
+
+/* 8.1.3 (controllo di tutto 3.12): schermi larghi e 2 schermi.
+   - Il contenuto e le barre ferme in basso sono larghi al massimo --larghezza (1800 px), al centro; le barre non vanno più da bordo a bordo.
+   - Sopra i 1400 px i tasti di una barra stanno vicini, a destra (azione principale sempre in fondo a destra), non uno per bordo.
+   - 2 schermi (html.due-schermi, la mette base.js: finestra di 2600 px o più, oppure più larga dello schermo): tutto sul PRIMO schermo,
+     allineato a sinistra: pagina, barre, finestre, messaggi. Niente a cavallo della cornice fra i due schermi.
+   - Tabelle: le etichette vanno a capo fra le parole, mai dentro una parola («Preferit/o»); le note piccole sotto i numeri vanno a capo
+     (prima la riga della tassa allargava «✅ Confermati» e tagliava «✏️ Cambia prezzo»). */
+.barra-azioni { max-width: var(--larghezza); margin: 0 auto; }
+@media (min-width: 1400px) {
+  .barra-azioni { justify-content: flex-end; }
+  .barra-azioni .spazio { flex: 0 0 32px; }
+  .barra-azioni .info { flex: 0 1 auto; }
+}
+html.due-schermi body { max-width: var(--larghezza); }
+html.due-schermi .barra-azioni { margin-left: 0; }
+html.due-schermi .finestra-sfondo { right: auto; width: var(--larghezza); }
+html.due-schermi #toast { left: calc(var(--larghezza) / 2); }
+table.tab .tag { overflow-wrap: normal; }
+table.tab td.num .piccolo { white-space: normal; }
+/* 8.1.3: «🗑️ Elimina i selezionati (0)» spento: la frase accanto dice perché */
+.perche-spento { align-self: center; color: var(--text2); font-size: 15px; }
+/* 8.1.3: «🧾 Assegna la tassa»: ricerca fra gli altri prezzi del fornitore */
+#at-cerca { margin: 4px 0 8px; }

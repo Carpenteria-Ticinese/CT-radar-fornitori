@@ -598,10 +598,10 @@ function sceltaFornitore() {
     '<div class="scheda"><h2>🏭 Fornitore</h2>' +
       '<p>Nel documento: <strong>' + esc(t.fornitore || '(non scritto)') + '</strong>' + (t.partita_iva ? ' · ' + esc(t.partita_iva) : '') +
         (t.numero ? ' · n° <strong>' + esc(t.numero) + '</strong>' : '') + (t.data ? ' · del ' + esc(dataQuattro(RFC.dataISO(t.data) || t.data)) : '') + '</p>' +
-      '<label for="i-forn">Fornitore in Rubrica</label><select id="i-forn">' + opzioniFornitori(IMP.contattoId, true) + '</select>' +
-      (IMP.contattoId ? '' : banner('warn', 'Non trovo questo fornitore nella Rubrica. Crealo lì (categoria «Fornitori»), poi premi «🔄 Ricarica fornitori».')) +
+      '<label for="i-forn">Fornitore in Anagrafiche</label><select id="i-forn">' + opzioniFornitori(IMP.contattoId, true) + '</select>' +
+      (IMP.contattoId ? '' : banner('warn', 'Non trovo questo fornitore in Anagrafiche. Crealo lì (categoria «Fornitori»), poi premi «🔄 Ricarica fornitori».')) +
       '<div class="gruppo-btn" style="margin-top:10px">' +
-        '<a class="btn" href="' + URL_RUBRICA + '" target="_blank" rel="noopener">📇 Crea in Rubrica</a>' +
+        '<a class="btn" href="' + URL_RUBRICA + '" target="_blank" rel="noopener">📇 Crea in Anagrafiche</a>' +
         (t.fornitore ? '<button type="button" class="btn" id="i-copia-nome">📋 Copia il nome</button>' : '') +
         '<button type="button" class="btn" id="i-ricarica">🔄 Ricarica fornitori</button>' +
       '</div>' +

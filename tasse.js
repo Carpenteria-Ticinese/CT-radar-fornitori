@@ -197,22 +197,32 @@ async function finestraAssegnaTassa(art, dopo) {
   if (!tutti.length) return avvisa('err', 'Nessun prezzo di questo fornitore letto: non può essere zero. Esci e rientra.')
   var stessoDoc = tutti.filter(function (p) { return x.documento_id && p.documento_id === x.documento_id })
   var altri = tutti.filter(function (p) { return stessoDoc.indexOf(p) < 0 })
-  function riga(p) {
+  // 8.1.3 (controllo di tutto, riga 4): fra gli «Altri prezzi» se ne vedono i primi 10 (la proposta sempre), più un campo di ricerca
+  // e «Mostra tutti»: con un fornitore grande l'elenco aperto era lunghissimo.
+  var PRIMI = 10
+  function riga(p, i) {
     var prop = p.id === x.proposta_prezzo_id
-    return '<label class="scelta" style="display:block;margin:4px 0"><input type="radio" name="at-prezzo" value="' + esc(p.id) + '"> ' +
+    var nascosta = i != null && i >= PRIMI && !prop
+    return '<label class="scelta" data-at-cerca="' + esc(String([p.codice, p.descrizione_fornitore, p.descrizione].join(' ')).toLowerCase()) + '"' + (nascosta ? ' hidden' : '') +
+      ' style="display:block;margin:4px 0"><input type="radio" name="at-prezzo" value="' + esc(p.id) + '"> ' +
       '<strong>' + esc(p.codice) + '</strong> · ' + esc(p.descrizione_fornitore || p.descrizione) + ' · ' + RFC.fmt(p.netto_base, 4) + ' / ' + esc(p.unita_fornitore || '?') +
       (Number(p.extra) ? ' <span class="piccolo">(extra ' + RFC.fmt(p.extra, 4) + ')</span>' : '') +
       (prop ? ' ' + tag('info', '⬆️', 'riga sopra nell\'offerta (proposta, non scelta)') : '') + '</label>'
   }
-  apriFinestra({
+  var molti = altri.length > PRIMI
+  var fin = apriFinestra({
     titolo: '🧾 A quale articolo va la tassa?', larga: true,
     html: '<p><strong>' + esc(x.descrizione) + ' ' + RFC.fmt(x.importo, 4) + ' CHF</strong> per ' + esc(rigaTassa.unita || '? (unità non scritta)') + ' (unità del fornitore).</p>' +
       (x.motivo ? '<p class="aiuto">Perché è gialla: ' + esc(x.motivo) + '.</p>' : '') +
       (maiSomma ? banner('warn', '🟡 ' + esc('Non si può sommare: ' + maiSomma + '. ' + stradaTassa(maiSomma, 'scheda'))) : '') +
       '<p class="aiuto">' + (maiSomma ? '' : '«➕ Somma» = prezzo nuovo dell\'articolo con la tassa dentro (il prezzo di prima resta nello storico). ') + '«✅ È già dentro» = il prezzo ha già la tassa. ' +
       'Preventivi prende il prezzo con la tassa solo nelle offerte nuove, dopo «Leggi i prezzi da Materiali» → «Conferma».</p>' +
-      (stessoDoc.length ? '<h3>Nella stessa offerta</h3>' + stessoDoc.map(riga).join('') : '') +
-      (altri.length ? '<details' + (stessoDoc.length ? '' : ' open') + '><summary>Altri prezzi dello stesso fornitore (' + altri.length + ')</summary>' + altri.map(riga).join('') + '</details>' : '') +
+      (stessoDoc.length ? '<h3>Nella stessa offerta</h3>' + stessoDoc.map(function (p) { return riga(p) }).join('') : '') +
+      (altri.length ? '<details' + (stessoDoc.length ? '' : ' open') + '><summary>Altri prezzi dello stesso fornitore (' + altri.length + ')</summary>' +
+        (molti ? '<label for="at-cerca">🔍 Cerca fra questi prezzi (codice o descrizione)</label><input id="at-cerca" type="search" autocomplete="off">' : '') +
+        altri.map(riga).join('') +
+        (molti ? '<p class="aiuto" id="at-quanti"></p><button type="button" class="btn" id="at-tutti">Mostra tutti (' + altri.length + ')</button>' : '') +
+      '</details>' : '') +
       '<div id="at-err"></div>',
     pulsanti: [
       { testo: 'Annulla', sinistra: true, azione: function (f) { f.chiudi() } },
@@ -220,6 +230,24 @@ async function finestraAssegnaTassa(art, dopo) {
       { testo: '✅ È già dentro', azione: function (f) { esegui(f, 'dentro') } }
     ].concat(maiSomma ? [] : [{ testo: '➕ Somma la tassa', classe: 'btn-primario', azione: function (f) { esegui(f, 'somma') } }])
   })
+  if (molti) {
+    var tutteVisibili = false
+    var filtra = function () {
+      var testo = String(fin.q('#at-cerca').value || '').trim().toLowerCase(), n = 0, mostrate = 0
+      fin.q('.contenuto').querySelectorAll('details [data-at-cerca]').forEach(function (l) {
+        var scelta = l.querySelector('input').checked, prop = l.querySelector('input').value === x.proposta_prezzo_id
+        var va = testo ? l.dataset.atCerca.indexOf(testo) >= 0 : (tutteVisibili || n < PRIMI)
+        if (!testo) n++
+        l.hidden = !(va || scelta || prop)
+        if (!l.hidden) mostrate++
+      })
+      html(fin.q('#at-quanti'), testo ? 'Trovati: ' + mostrate + ' su ' + altri.length + '.' : 'Ne vedi ' + mostrate + ' su ' + altri.length + '.')
+      fin.q('#at-tutti').hidden = !!testo || tutteVisibili
+    }
+    fin.q('#at-cerca').addEventListener('input', filtra)
+    fin.q('#at-tutti').addEventListener('click', function () { tutteVisibili = true; filtra() })
+    filtra()
+  }
   // l'errore è in fondo all'elenco: si porta a vista (sul telefono l'elenco è lungo)
   function errore(testo) {
     html('at-err', banner('err', testo))

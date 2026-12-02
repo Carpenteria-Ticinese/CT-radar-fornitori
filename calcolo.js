@@ -500,7 +500,9 @@ var RFC = (function () {
     var tot = Number(netto) / f
     var parti = tasse.map(function (x) { return { nome: nomeTassa(x.descrizione), v: Number(x.importo) / f } })
     var senza = tot - parti.reduce(function (s, x) { return s + x.v }, 0)
-    function testo(d) { return 'netto ' + fmt(senza, d) + parti.map(function (x) { return ' + ' + x.nome + ' ' + fmt(x.v, d) }).join('') + ' = ' + fmt(tot, d) }
+    // 8.1.3 (controllo di tutto, riga 7): «netto» ha UN significato solo = prezzo del fornitore dopo gli sconti, con tasse ed extra dentro
+    // (come nel database). La parte senza la tassa si chiama «senza tassa»: «senza tassa 3.38 + tassa CO2 0.15 = netto 3.53».
+    function testo(d) { return (parti.length > 1 ? 'senza tasse ' : 'senza tassa ') + fmt(senza, d) + parti.map(function (x) { return ' + ' + x.nome + ' ' + fmt(x.v, d) }).join('') + ' = netto ' + fmt(tot, d) }
     function cent(x) { return Math.round(arrotonda(x, 2) * 100) }
     var torna = cent(senza) + parti.reduce(function (s, x) { return s + cent(x.v) }, 0) === cent(tot)
     return testo(torna ? 2 : 4)
@@ -543,6 +545,8 @@ var RFC = (function () {
   }
   // «UF · 08.10.26 14:08»
   function timbro(iniziali, ts) {
+    // 8.1.3 (controllo di tutto, riga 9): i prezzi caricati in blocco hanno «SQL» come iniziali: per Umberto «caricato in blocco», mai «SQL»
+    if (String(iniziali || '').trim().toUpperCase() === 'SQL') iniziali = 'caricato in blocco'
     var o = partiData(ts)
     if (!o) return iniziali || ''
     return (iniziali || '??') + ' · ' + o.day + '.' + o.month + '.' + o.year + ' ' + o.hour + ':' + o.minute

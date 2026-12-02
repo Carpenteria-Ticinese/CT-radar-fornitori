@@ -46,7 +46,9 @@ function tastoElimina() {
   if (!puoEliminare()) return ''
   var n = nScelti(), nc = (RF.cestino && RF.cestino.righe ? RF.cestino.righe.length : 0)
   var cestino = '<button type="button" class="btn" id="c-cestino">🗑️ Cestino (' + nc + ')</button>'
-  if (!n) return '<button type="button" class="btn btn-pericolo" id="c-elimina" disabled>🗑️ Elimina i selezionati (0)</button>' + cestino
+  // 8.1.3 (controllo di tutto, riga 10): il tasto spento dice perché, con una frase accanto (e nel suggerimento del mouse)
+  if (!n) return '<button type="button" class="btn btn-pericolo" id="c-elimina" disabled title="Spunta «Scegli» accanto agli articoli da eliminare" aria-describedby="c-elimina-perche">🗑️ Elimina i selezionati (0)</button>' + cestino +
+    '<span class="perche-spento" id="c-elimina-perche">Per eliminare: spunta «Scegli» accanto agli articoli.</span>'
   return cestino + '<div class="barra-azioni barra-elimina non-stampare" role="region" aria-label="Articoli scelti">' +
     '<button type="button" class="btn" id="c-togli-scelta">↩️ Togli la selezione</button>' +
     '<button type="button" class="btn btn-pericolo btn-elimina-grande" id="c-elimina">🗑️ Elimina i selezionati (' + n + ')</button></div>'
@@ -114,7 +116,13 @@ function testoUso(voci) {
 }
 function testoViaCon(voci) {
   var t = (voci || []).filter(function (v) { return !v.si_tiene })
-  return t.map(function (v) { return v.quanti + ' ' + (v.quanti === 1 && v.dove === 'prezzi' ? 'prezzo' : v.dove) }).join(', ')
+  return t.map(function (v) { return v.quanti + ' ' + (v.quanti === 1 ? singolare(v.dove) : v.dove) }).join(', ')
+}
+// 8.1.3 (controllo di tutto, riga 12): «1 prezzo d'acquisto», mai «1 prezzi d'acquisto»
+function singolare(dove) {
+  return String(dove || '').replace(/^prezzi\b/, 'prezzo').replace(/^offerte\b/, 'offerta').replace(/^versioni vecchie\b/, 'versione vecchia')
+    .replace(/^cataloghi\b/, 'catalogo').replace(/^richieste\b/, 'richiesta').replace(/^variazioni\b/, 'variazione').replace(/^tasse\b/, 'tassa')
+    .replace(/^conferme\b/, 'conferma').replace(/^fatture\b/, 'fattura').replace(/^legami\b/, 'legame')
 }
 // fornitore · prezzo dell'articolo (regola di Umberto: mai un codice da solo)
 function fornitorePrezzo(a) {

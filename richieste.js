@@ -164,7 +164,8 @@ async function dettaglioRichiesta(id) {
   v.innerHTML = '<div class="gruppo-btn" style="margin-bottom:12px"><button type="button" class="btn" id="rd-indietro">← Richieste</button></div>' +
     '<div class="scheda"><h1>📝 ' + esc(ric.numero) + (ric.riferimento ? ' — ' + esc(ric.riferimento) : '') + '</h1>' +
       '<p class="dim">' + esc(RFC.timbro(ric.creato_iniziali, ric.creato_il)) + (ric.termine ? ' · termine ' + RFC.fmtData(ric.termine) : '') + ' · ' + righe.length + ' righe</p>' +
-      (ric.stato !== 'inviata' ? '<button type="button" class="btn" id="rd-inviata">📤 Segna come inviata</button>' : tag('ok', '📤', 'Inviata')) + '</div>' +
+      (ric.stato !== 'inviata' ? '<button type="button" class="btn" id="rd-inviata">📤 Segna come inviata</button>'
+        : tag('ok', '📤', 'Inviata') + ' <button type="button" class="btn" id="rd-bozza">↩️ Rimetti in bozza</button>') + '</div>' +   // 8.1.3: «Segna come inviata» si può annullare
     forn.map(function (x) {
       var f = fornitoreDaId(x.fornitore_id)
       var lettera = testoLettera(ric)
@@ -187,6 +188,14 @@ async function dettaglioRichiesta(id) {
   if (el('rd-inviata')) el('rd-inviata').addEventListener('click', async function () {
     var u = await sb.from('rf_richieste').update({ stato: 'inviata' }).eq('id', id)
     if (u.error) return avvisa('err', esc(spiegaErrore(u.error)))
+    dettaglioRichiesta(id)
+  })
+  // 8.1.3 (controllo di tutto, riga 14): segnata «inviata» per sbaglio → torna in bozza
+  if (el('rd-bozza')) el('rd-bozza').addEventListener('click', async function () {
+    var u = await sb.from('rf_richieste').update({ stato: 'bozza' }).eq('id', id).select('id')
+    if (u.error) return avvisa('err', esc('Non riuscito: ' + spiegaErrore(u.error)))
+    if (!u.data || !u.data.length) return avvisa('err', 'Non riuscito: il database non ha cambiato niente (permessi?).')
+    toast('↩️ Rimessa in bozza')
     dettaglioRichiesta(id)
   })
 }

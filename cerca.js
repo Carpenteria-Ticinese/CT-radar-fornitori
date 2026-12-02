@@ -63,7 +63,9 @@ function nonFlumroc(a, righe) {
   return (righe || []).some(function (r) { return !r.solo_confronto && !r.variante && !r.fornitore_archiviato && r.descrizione_fornitore && !/flumroc/i.test(r.descrizione_fornitore) })
 }
 var TESTO_FLUMROC = 'Lana di roccia NON Flumroc: Umberto usa solo Flumroc. Solo un avviso, il prezzo non cambia.'
-function avvisiArticolo(a) {
+// scheda = true: nella scheda dell'articolo «📷 Foto da aggiungere» e «∅ Nessun prezzo» si scrivono una volta sola,
+// nel loro riquadro (foto, prezzo usato), non anche fra le etichette (8.1.3, controllo di tutto, riga 12).
+function avvisiArticolo(a, scheda) {
   var t = []
   if (a.archiviato) t.push(tag('', '📦', 'Archiviato'))
   var tx = typeof tassaDellArticolo === 'function' ? tassaDellArticolo(a.id) : null   // v8.0
@@ -74,8 +76,8 @@ function avvisiArticolo(a) {
   else if (a.da_verificare) t.push(tag('warn', '❓', 'Da verificare'))
   var nv = Number(a.n_da_verificare) || 0
   if (nv) t.push(tag('warn', '⚠️', nv === 1 ? 'Prezzo da verificare' : nv + ' prezzi da verificare'))
-  if (!a.n_foto && a.tipo === 'Materiale') t.push(tag('', '📷', 'Foto da aggiungere'))   // servizi e subappalti: niente foto
-  if (!a.n_prezzi) { if (!nv) t.push(a.n_confronto ? tag('', '📚', 'Solo vecchio catalogo') : tag('', '∅', 'Nessun prezzo')) }
+  if (!a.n_foto && a.tipo === 'Materiale' && !scheda) t.push(tag('', '📷', 'Foto da aggiungere'))   // servizi e subappalti: niente foto
+  if (!a.n_prezzi) { if (!nv) { if (a.n_confronto) t.push(tag('', '📚', 'Solo vecchio catalogo')); else if (!scheda) t.push(tag('', '∅', 'Nessun prezzo')) } }
   else if (!a.preferito_fornitore_id) t.push(tag('warn', '⭐', 'Nessun preferito'))
   // Gli avvisi parlano del prezzo usato, non di un altro.
   var u = a.usato && a.usato.riga
@@ -150,7 +152,11 @@ async function elencoCerca() {
   else if (CERCA.archiviati) spiega = ' · compresi ' + cf.archiviati + ' archiviati'
   if (CERCA.soloVerificare && cf.daVerificare === cf.attivi) spiega += ' · Tutti gli articoli sono da verificare: l\'elenco non cambia.'
   else if (CERCA.soloVerificare) spiega += ' · ' + cf.daVerificare + ' da verificare su ' + cf.attivi + ': apri un articolo per vedere il perché.'
-  if (cf.senzaUsato) spiega += ' · ' + cf.senzaUsato + ' senza prezzo usato' + (cf.soloCatalogo ? ' (' + cf.soloCatalogo + ' con solo il vecchio catalogo)' : '')
+  // 8.1.3 (controllo di tutto, riga 6): «senza prezzo usato» conta gli articoli TROVATI, non tutto il listino
+  var trovatiAttivi = trovati.filter(function (a) { return !a.archiviato })
+  var senzaUsato = trovatiAttivi.filter(function (a) { return a.n_righe_prezzo && !(a.usato && a.usato.riga) }).length
+  var soloCatalogo = trovatiAttivi.filter(function (a) { return a.n_righe_prezzo && !(a.usato && a.usato.riga) && a.n_confronto }).length
+  if (senzaUsato) spiega += ' · ' + senzaUsato + ' senza prezzo usato' + (soloCatalogo ? ' (' + soloCatalogo + ' con solo il vecchio catalogo)' : '')
   html('c-conteggio', trovati.length + (trovati.length === 1 ? ' articolo' : ' articoli') + esc(spiega))
   var mostrati = trovati.slice(0, CERCA.quanti)
   html('c-risultati', mostrati.map(function (a) {
@@ -243,7 +249,7 @@ async function disegnaArticolo(id) {
       bannerCatalogo() +
       bannerArticoloTassa(art) +
       (prezziPersi ? '' : rigaPrezzoUsato(usato, art, storico, tutti.length, conf)) +
-      '<div class="tags" style="margin-bottom:12px">' + avvisiArticolo(a) + '</div>' +
+      '<div class="tags" style="margin-bottom:12px">' + avvisiArticolo(a, true) + '</div>' +
       '<div id="a-foto"></div>' +
       '<div class="griglia" style="margin-top:12px">' +
         '<div><span class="dim">Categoria</span><br>' + esc(cat ? cat.nome + ' (' + cat.gruppo + ')' : '–') + '</div>' +
@@ -265,7 +271,8 @@ async function disegnaArticolo(id) {
         '<h3 class="gruppo-prezzi">✅ Confermati, dal più conveniente (' + prezzi.length + ')</h3>' +
         (prezzi.length
           ? '<p class="aiuto">Conveniente = prezzo ARRIVATO in CHF: netto (convertito se in EUR, cambio ' +
-              RFC.fmt(RF.imp.cambio_eur_chf, 4) + ' del ' + RFC.fmtData(RF.imp.cambio_data) + (Number(RF.imp.passo_chf_eur) > 0 ? ', per eccesso a ' + RFC.fmt(RF.imp.passo_chf_eur) + ' CHF' : '') + ') + costo di arrivo stimato del fornitore.</p>' +
+              RFC.fmt(RF.imp.cambio_eur_chf, 4) + ' del ' + RFC.fmtData(RF.imp.cambio_data) + (Number(RF.imp.passo_chf_eur) > 0 ? ', per eccesso a ' + RFC.fmt(RF.imp.passo_chf_eur) + ' CHF' : '') + ') + costo di arrivo stimato del fornitore. ' +
+              'Netto = prezzo del fornitore dopo gli sconti, con tasse ed extra già dentro.</p>' +
             tabellaConfronto(prezzi, art, idUsato)
           : '<p class="aiuto">Nessun prezzo confermato.</p>') +
         (daVerificare.length ? '<div id="a-daverificare">' +
@@ -384,7 +391,7 @@ function tabellaConfronto(prezzi, art, idUsato) {
         '<td data-et="Arrivato CHF" class="num">' + (p.arrivato_chf != null ? RFC.fmt(p.arrivato_chf) : '–') +
           (p.costo_arrivo_pct ? '<br><span class="piccolo">+' + RFC.fmt(p.costo_arrivo_pct, 1) + '% arrivo</span>' : '') + '</td>' +
         '<td data-et="Data">' + RFC.fmtData(p.data_prezzo) + (p.valido_fino ? '<br><span class="piccolo">fino al ' + RFC.fmtData(p.valido_fino) + '</span>' : '') + '</td>' +
-        '<td data-et="Chi" class="nowrap">' + esc(RFC.timbro(p.creato_iniziali, p.creato_il)) + '</td>' +
+        '<td data-et="Chi">' + esc(RFC.timbro(p.creato_iniziali, p.creato_il)) + '</td>' +
         '<td data-et="Avvisi"><div class="tags">' + avvisiPrezzo(p) + '</div>' +
           '<div class="gruppo-btn non-stampare" style="margin-top:6px">' + bottoneCambia(p) + (p.documento_percorso ? bottoneProva(p) : '') + '</div></td></tr>'
     }).join('') + '</tbody></table></div>'
@@ -484,7 +491,7 @@ function tabellaStorico(righe, art, idUsato) {
           (x.da_verificare && x.stato === 'attivo' && !RF.catalogo.fornitori[x.fornitore_id] ? tag('warn', '⚠️', 'Da verificare') : '') + '</div></td>' +
         '<td data-et="Prezzo netto" class="num">' + prezzoStoricoTesto(x, art) + cambioStorico(x, perId) + '</td>' +
         '<td data-et="Da dove viene" class="origine">' + daDoveViene(x) + '</td>' +
-        '<td data-et="Chi e quando" class="nowrap">' + esc(RFC.timbro(x.creato_iniziali, x.creato_il)) + '</td></tr>'
+        '<td data-et="Chi e quando">' + esc(RFC.timbro(x.creato_iniziali, x.creato_il)) + '</td></tr>'
     }).join('') + '</tbody></table></div>'
 }
 

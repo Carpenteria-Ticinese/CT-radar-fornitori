@@ -14,16 +14,16 @@ async function disegnaFornitori() {
   v.innerHTML =
     '<div class="intestazione"><h1>🏭 Fornitori</h1>' +
       '<div class="gruppo-btn">' +
-        '<button type="button" class="btn" id="fo-ricarica">🔄 Ricarica dalla Rubrica</button>' +
-        '<a class="btn btn-primario" href="' + URL_RUBRICA + '" target="_blank" rel="noopener">📇 Crea in Rubrica</a>' +
+        '<button type="button" class="btn" id="fo-ricarica">🔄 Ricarica da Anagrafiche</button>' +
+        '<a class="btn btn-primario" href="' + URL_RUBRICA + '" target="_blank" rel="noopener">📇 Crea in Anagrafiche</a>' +
       '</div></div>' +
-    '<p class="aiuto">I fornitori sono i contatti della Rubrica segnati «Fornitori». Nome, telefono e indirizzo si cambiano nella Rubrica; qui solo i dati d\'acquisto.</p>' +
-    (RF.rubricaVuota ? banner('warn', 'Non vedo nessun contatto della Rubrica. Il tuo utente deve essere collegato all\'azienda (tabella tm_utenti): chiedi al titolare.') : '') +
+    '<p class="aiuto">I fornitori sono i contatti di Anagrafiche segnati «Fornitori». Nome, telefono e indirizzo si cambiano in Anagrafiche; qui solo i dati d\'acquisto.</p>' +
+    (RF.rubricaVuota ? banner('warn', 'Non vedo nessun contatto di Anagrafiche. Il tuo utente deve essere collegato all\'azienda (tabella tm_utenti): chiedi al titolare.') : '') +
     '<div class="barra-ricerca"><div class="campo"><span class="lente" aria-hidden="true">🔍</span>' +
       '<input id="fo-testo" type="search" placeholder="Cerca fornitore…" aria-label="Cerca fornitore" autocomplete="off"></div></div>' +
     '<label for="fo-gruppo">Mostra</label>' +
     '<select id="fo-gruppo" style="max-width:420px">' +
-      '<option value="fornitori"' + (FORN.gruppo === 'fornitori' ? ' selected' : '') + '>🏭 Fornitori (dalla Rubrica)</option>' +
+      '<option value="fornitori"' + (FORN.gruppo === 'fornitori' ? ' selected' : '') + '>🏭 Fornitori (da Anagrafiche)</option>' +
       '<option value="ditte"' + (FORN.gruppo === 'ditte' ? ' selected' : '') + '>🔎 Ditte da valutare (' + (RF.ditte || []).length + ')</option>' +
     '</select>' +
     '<div class="gruppo-btn" style="margin:8px 0" id="fo-filtri"' + (FORN.gruppo === 'ditte' ? ' hidden' : '') + '>' +
@@ -59,7 +59,7 @@ function elencoFornitori() {
     var t = []
     if (!r) t.push(tag('', '➕', 'Senza scheda Materiali'))
     if (r && r.archiviato) t.push(tag('', '📦', 'Archiviato'))
-    if (k && k.attivo === false) t.push(tag('', '📦', 'Archiviato in Rubrica'))
+    if (k && k.attivo === false) t.push(tag('', '📦', 'Archiviato in Anagrafiche'))
     if (r && r.valuta === 'EUR') t.push(tag('info', '💶', 'EUR'))
     if (r && r.solo_pacchi_interi) t.push(tag('info', '📦', 'Solo pacchi interi'))
     ;((r && r.attivita) || []).forEach(function (a) { t.push(tag('', '🏷️', a)) })
@@ -67,7 +67,7 @@ function elencoFornitori() {
       '<div class="corpo"><div class="desc">' + esc(f.nome) + '</div>' +
       '<div class="dim piccolo">' + esc([k && k.citta, k && k.paese, k && k.telefono].filter(Boolean).join(' · ')) + '</div>' +
       '<div class="tags" style="margin-top:4px">' + t.join(' ') + '</div></div></button>'
-  }).join('') || '<div class="vuoto">Nessun fornitore. Se manca, crealo in Rubrica (categoria «Fornitori») e poi «🔄 Ricarica».</div>')
+  }).join('') || '<div class="vuoto">Nessun fornitore. Se manca, crealo in Anagrafiche (categoria «Fornitori») e poi «🔄 Ricarica».</div>')
   el('fo-elenco').querySelectorAll('.riga').forEach(function (b) {
     b.addEventListener('click', function () { vai('fornitore', b.dataset.k || ('r:' + b.dataset.r)) })
   })
@@ -104,7 +104,7 @@ async function disegnaDitta(d) {
   v.innerHTML =
     '<div class="gruppo-btn non-stampare" style="margin-bottom:12px"><button type="button" class="btn" id="fd-indietro">← Ditte da valutare</button></div>' +
     '<div class="scheda"><div class="intestazione"><h1>🔎 ' + esc(d.nome) + '</h1></div>' +
-      banner('info', 'Ditta da valutare: <strong>non è un fornitore</strong> e non è in Rubrica. Non compare in import, confronti e richieste d\'offerta.') +
+      banner('info', 'Ditta da valutare: <strong>non è un fornitore</strong> e non è in Anagrafiche. Non compare in import, confronti e richieste d\'offerta.') +
       '<div class="griglia">' +
         '<div><span class="dim">Origine</span><br>' + esc(r.origine || '–') + '</div>' +
         '<div><span class="dim">Luogo</span><br>' + esc(r.luogo || '–') + '</div>' +
@@ -159,14 +159,14 @@ function finestraDiventaFornitore(d) {
     titolo: '✅ ' + d.nome + ' diventa fornitore',
     html:
       '<ol style="margin:0 0 12px 18px;padding:0">' +
-        '<li>Crea il contatto nella <strong>Rubrica</strong>, categoria <strong>Fornitori</strong>.</li>' +
-        '<li>Torna qui e premi <strong>🔄 Ricarica dalla Rubrica</strong>.</li>' +
+        '<li>Crea il contatto in <strong>Anagrafiche</strong>, categoria <strong>Fornitori</strong>.</li>' +
+        '<li>Torna qui e premi <strong>🔄 Ricarica da Anagrafiche</strong>.</li>' +
         '<li>Scegli il contatto e premi <strong>Collega</strong>.</li></ol>' +
       '<div class="gruppo-btn">' +
-        '<a class="btn" href="' + URL_RUBRICA + '" target="_blank" rel="noopener">📇 Apri la Rubrica</a>' +
+        '<a class="btn" href="' + URL_RUBRICA + '" target="_blank" rel="noopener">📇 Apri Anagrafiche</a>' +
         '<button type="button" class="btn" id="dv-copia">📋 Copia il nome</button>' +
-        '<button type="button" class="btn" id="dv-ricarica">🔄 Ricarica dalla Rubrica</button></div>' +
-      '<label for="dv-contatto">Contatto della Rubrica</label><select id="dv-contatto"></select>' +
+        '<button type="button" class="btn" id="dv-ricarica">🔄 Ricarica da Anagrafiche</button></div>' +
+      '<label for="dv-contatto">Contatto di Anagrafiche</label><select id="dv-contatto"></select>' +
       '<div id="dv-info" class="aiuto"></div><div id="dv-err" style="margin-top:8px"></div>',
     pulsanti: [
       { testo: 'Annulla', sinistra: true, azione: function (f) { f.chiudi() } },
@@ -182,17 +182,17 @@ function finestraDiventaFornitore(d) {
           (f.radar ? ' — ha già una scheda Materiali: si uniscono' : '') + '</option>'
       }).join('')
     html(fin.q('#dv-info'), proposto && proposto.contatto ? 'Proposto per nome: <strong>' + esc(proposto.nome) + '</strong>. Controlla che sia la ditta giusta.' :
-      'Nessun contatto con questo nome: crealo prima nella Rubrica.')
+      'Nessun contatto con questo nome: crealo prima in Anagrafiche.')
   }
   riempi()
   fin.q('#dv-copia').addEventListener('click', function () { copiaTesto(d.nome) })
   fin.q('#dv-ricarica').addEventListener('click', async function () {
-    try { await caricaFornitori(true); proposto = indovinaFornitore(d.nome, null); riempi(); toast('🔄 Rubrica ricaricata') }
+    try { await caricaFornitori(true); proposto = indovinaFornitore(d.nome, null); riempi(); toast('🔄 Contatti ricaricati da Anagrafiche') }
     catch (e) { html(fin.q('#dv-err'), banner('err', esc(spiegaErrore(e)))) }
   })
   async function collega(f, b) {
     var c = f.q('#dv-contatto').value
-    if (!c) return html(f.q('#dv-err'), banner('warn', 'Scegli il contatto della Rubrica.'))
+    if (!c) return html(f.q('#dv-err'), banner('warn', 'Scegli il contatto di Anagrafiche.'))
     b.disabled = true
     var r = await sb.rpc('rf_diventa_fornitore', { p_ditta: d.id, p_contatto: c })
     if (r.error) { b.disabled = false; return html(f.q('#dv-err'), banner('err', esc(spiegaErrore(r.error)))) }
@@ -233,14 +233,14 @@ async function disegnaFornitore(param) {
   v.innerHTML =
     '<div class="gruppo-btn non-stampare" style="margin-bottom:12px"><button type="button" class="btn" id="fs-indietro">← Fornitori</button></div>' +
     '<div class="scheda"><div class="intestazione"><h1>🏭 ' + esc(f.nome) + '</h1>' +
-      '<a class="btn" href="' + URL_RUBRICA + '" target="_blank" rel="noopener">📇 Apri la Rubrica</a></div>' +
+      '<a class="btn" href="' + URL_RUBRICA + '" target="_blank" rel="noopener">📇 Apri Anagrafiche</a></div>' +
       (k ? '<div class="griglia">' +
         '<div><span class="dim">Indirizzo</span><br>' + esc([k.indirizzo, [k.cap, k.citta].filter(Boolean).join(' '), k.paese].filter(Boolean).join(', ') || '–') + '</div>' +
         '<div><span class="dim">Telefono</span><br>' + (k.telefono ? '<a href="tel:' + esc(k.telefono) + '">📞 ' + esc(k.telefono) + '</a>' : '–') + '</div>' +
         '<div><span class="dim">Email</span><br>' + (k.email ? '<a href="mailto:' + esc(k.email) + '">✉️ ' + esc(k.email) + '</a>' : '–') + '</div>' +
         '<div><span class="dim">Prezzi attivi</span><br>' + nPrezzi + '</div>' +
         '<div><span class="dim">Voto medio</span><br>' + (media != null ? RFC.fmt(media, 1) + ' su 5 (' + voti.length + ')' : '–') + '</div>' +
-      '</div>' : banner('warn', 'Il contatto della Rubrica non si legge (permessi o contatto archiviato).')) +
+      '</div>' : banner('warn', 'Il contatto di Anagrafiche non si legge (permessi o contatto archiviato).')) +
     '</div>' +
 
     '<div class="scheda"><h2>📦 Dati d\'acquisto</h2>' +
@@ -363,7 +363,7 @@ async function disegnaFornitore(param) {
 
   if (el('fs-archivia')) el('fs-archivia').addEventListener('click', async function () {
     var ok = await conferma(r.archiviato ? 'Ripristina fornitore' : 'Archivia fornitore',
-      r.archiviato ? 'Il fornitore torna nei confronti.' : 'I suoi prezzi escono dal confronto. Prezzi, documenti e storico restano. Il contatto in Rubrica non cambia.',
+      r.archiviato ? 'Il fornitore torna nei confronti.' : 'I suoi prezzi escono dal confronto. Prezzi, documenti e storico restano. Il contatto in Anagrafiche non cambia.',
       r.archiviato ? '↩️ Ripristina' : '📦 Archivia', !r.archiviato)
     if (!ok) return
     var u = await sb.from('rf_fornitori').update({ archiviato: !r.archiviato }).eq('id', r.id).select('id')

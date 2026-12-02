@@ -14,7 +14,7 @@ var URL_RUBRICA  = 'https://carpenteria-ticinese.github.io/CT-rubrica/'
 var BUCKET_FOTO  = 'rf-foto'
 var BUCKET_DOC   = 'rf-documenti'
 var LIMITE_FILE_MB = 10
-var APP_VERSIONE = '8.12'   // 8.1.2 (non è un numero per aggiorna.js: si scrive 8.12, come 8.31); uguale a versione.json, data-versione e ogni ?v= in index.html
+var APP_VERSIONE = '8.13'   // 8.1.3 (non è un numero per aggiorna.js: si scrive 8.13, come 8.31); uguale a versione.json, data-versione e ogni ?v= in index.html
 
 var LIBRERIE = {
   xlsx:  'https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js',
@@ -56,7 +56,7 @@ function avvisa(tipo, testo) {
   html('banner-globale', testo ? banner(tipo, testo) : '')
   if (testo) window.scrollTo({ top: 0, behavior: 'smooth' })
 }
-var _toastTimer = null
+var _toastTimer = null, _toastQuando = 0
 function toast(testo) {
   // v7.9: anche «salvati» (es. «Dati d'acquisto salvati»): prima restava «Hai cambiato dei dati e non li hai salvati»
   if (/salvat[oaei]\b/i.test(testo) && !/non salvat/i.test(testo)) RF.modificato = false
@@ -64,7 +64,16 @@ function toast(testo) {
   t.textContent = testo
   t.hidden = false
   clearTimeout(_toastTimer)
+  _toastQuando = Date.now()
   _toastTimer = setTimeout(function () { t.hidden = true }, 3500)
+}
+// 8.1.3 (controllo di tutto, riga 11): il messaggio a comparsa di una schermata non resta sulla schermata dopo.
+// Si toglie quando si cambia schermata (menu, ← Cerca, indirizzo), ma non quello appena scritto dal tasto che cambia schermata
+// (es. «💾 Salvato» e poi la scheda): quello ha meno di 0,8 s.
+function togliToast() {
+  if (Date.now() - _toastQuando < 800) return
+  clearTimeout(_toastTimer)
+  var t = el('toast'); if (t) t.hidden = true
 }
 // Etichetta di avviso: SEMPRE icona + testo
 function tag(tipo, icona, testo) {
@@ -77,7 +86,19 @@ function spiegaErrore(e) {
   if (/row-level security|permission denied|insufficient_privilege/i.test(m)) return 'non hai il permesso per questa operazione.'
   if (/duplicate key/i.test(m)) return 'esiste già (valore doppio).'
   if (/statement timeout/i.test(m)) return 'il database ci mette troppo a rispondere: riprova fra un minuto.'
-  return m
+  // 8.1.3 (controllo di tutto, riga 8): errori del database in italiano chiaro, mai solo il testo tecnico inglese
+  var c = String((e && e.code) || '')
+  var nome = function (re) { var x = re.exec(m); return x ? ' (' + x[1] + ')' : '' }
+  if (/PGRST202|42883/.test(c) || /Could not find the function|function .* does not exist/i.test(m)) return 'manca ancora un cambio al database' + nome(/function (?:public\.)?([a-z0-9_]+)/i) + ': niente è stato salvato. Avvisa il Direttore.'
+  if (/PGRST205|42P01/.test(c) || /Could not find the table|relation .* does not exist/i.test(m)) return 'manca ancora un cambio al database' + nome(/(?:table|relation) "?(?:public\.)?'?([a-z0-9_]+)/i) + ': niente è stato salvato. Avvisa il Direttore.'
+  if (/23503/.test(c) || /violates foreign key/i.test(m)) return 'è collegato ad altri dati, il database non lo permette: niente è stato cambiato.'
+  if (/23514/.test(c) || /violates check constraint/i.test(m)) return 'un valore non è accettato dal database (fuori dai limiti): niente è stato salvato.'
+  if (/23502/.test(c) || /null value in column/i.test(m)) return 'manca un dato obbligatorio' + nome(/column "([a-z0-9_]+)"/i) + ': niente è stato salvato.'
+  if (/22P02|22007|22008/.test(c) || /invalid input syntax|date\/time field value out of range/i.test(m)) return 'un numero o una data non è scritto giusto: niente è stato salvato.'
+  if (/22001/.test(c) || /value too long/i.test(m)) return 'un testo è troppo lungo: niente è stato salvato.'
+  // le frasi dei nostri SQL (RAISE … in italiano, codice P0001) e quelle già in italiano restano come sono
+  if (c === 'P0001' || /\b(non|il|la|per|che|già|solo|questo|questa|della|del)\b|[àèéìòù]/i.test(m)) return m
+  return 'errore non previsto del database (fai una foto di questo messaggio per il Direttore). Testo tecnico: ' + m
 }
 // v8.1 (Fable A1, RF_37): 📦 Archivia / ↩️ Ripristina anche del responsabile. Finché il database ha la regola vecchia
 // (rf_t_archivia: solo il titolare) lo rifiuta: si dice in chiaro perché, mai solo «Non riuscito».
@@ -468,6 +489,7 @@ function mostraVista(vista, param) {
   RF.vista = vista
   RF.param = param   // v8.1 (Fable A5): quale articolo è aperto; una scheda si ridisegna solo se è ancora quella aperta
   RF.modificato = false
+  togliToast()   // 8.1.3: il messaggio della schermata prima non resta
   VISTE.forEach(function (v) { el('vista-' + v).hidden = (v !== vista) })
   var menu = MENU_DI[vista] || vista
   document.querySelectorAll('#menu button').forEach(function (b) {
@@ -695,6 +717,19 @@ window.addEventListener('click', function (e) {
   e.stopImmediatePropagation(); e.preventDefault()
   avvisoAggiorna(tasto, perso)
 }, true)
+// 8.1.3 (controllo di tutto, righe 1-2): finestra su 2 schermi (es. 3800 px = 2 × 1900): pagina, barre, finestre e messaggi
+// stanno sul PRIMO schermo, a sinistra (style.css, html.due-schermi), mai a cavallo della cornice.
+// Due schermi = finestra di 2600 px o più, oppure finestra più larga dello schermo (allora la larghezza è quella dello schermo, se è meno di 1800).
+function misuraSchermi() {
+  var w = window.innerWidth, s = (window.screen && Number(screen.width)) || 0
+  var piuDiUno = s > 0 && w > s + 100
+  var r = document.documentElement
+  r.classList.toggle('due-schermi', w >= 2600 || piuDiUno)
+  if (piuDiUno && s < 1800) r.style.setProperty('--larghezza', s + 'px')
+  else r.style.removeProperty('--larghezza')
+}
+misuraSchermi()
+window.addEventListener('resize', misuraSchermi)
 function misuraFasciaAgg() {
   var b = document.getElementById('ct-aggiorna')
   document.documentElement.style.setProperty('--ct-agg-h', (b ? b.offsetHeight : 0) + 'px')
