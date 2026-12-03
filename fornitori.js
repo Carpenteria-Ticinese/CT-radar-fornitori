@@ -163,7 +163,7 @@ function finestraDiventaFornitore(d) {
         '<li>Torna qui e premi <strong>🔄 Ricarica da Anagrafiche</strong>.</li>' +
         '<li>Scegli il contatto e premi <strong>Collega</strong>.</li></ol>' +
       '<div class="gruppo-btn">' +
-        '<a class="btn" href="' + URL_ANAG_NUOVO + '" target="_blank" rel="noopener">📇 Apri Anagrafiche</a>' +
+        '<a class="btn" href="' + URL_ANAG_NUOVO + '" target="_blank" rel="noopener">📇 Crea in Anagrafiche</a>' +   // apre il contatto nuovo: si chiama come quello che fa
         '<button type="button" class="btn" id="dv-copia">📋 Copia il nome</button>' +
         '<button type="button" class="btn" id="dv-ricarica">🔄 Ricarica da Anagrafiche</button></div>' +
       '<label for="dv-contatto">Contatto di Anagrafiche</label><select id="dv-contatto"></select>' +
