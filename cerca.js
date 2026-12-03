@@ -98,8 +98,11 @@ function conteggiFiltri() {
   return {
     attivi: attivi.length,
     daVerificare: attivi.filter(eDaVerificare).length,
-    archiviati: RF.articoli.filter(function (a) { return a.archiviato && !a.nel_cestino }).length   // v8.1: quelli nel Cestino stanno nel Cestino
-    // 8.1.3: «senza prezzo usato» si conta in elencoCerca, sugli articoli trovati
+    archiviati: RF.articoli.filter(function (a) { return a.archiviato && !a.nel_cestino }).length,   // v8.1: quelli nel Cestino stanno nel Cestino
+    // 8.1.3: a schermo «senza prezzo usato» si conta in elencoCerca, sugli articoli TROVATI; questi due (tutto il listino) restano per le prove
+    // (prova_scheda_prezzi li usa come riferimento a ricerca vuota): non sono codice morto da togliere (Fable F6)
+    senzaUsato: attivi.filter(function (a) { return a.n_righe_prezzo && !a.usato.riga }).length,
+    soloCatalogo: attivi.filter(function (a) { return a.n_righe_prezzo && !a.usato.riga && a.n_confronto }).length
   }
 }
 

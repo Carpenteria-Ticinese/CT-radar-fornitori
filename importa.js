@@ -601,7 +601,7 @@ function sceltaFornitore() {
       '<label for="i-forn">Fornitore in Anagrafiche</label><select id="i-forn">' + opzioniFornitori(IMP.contattoId, true) + '</select>' +
       (IMP.contattoId ? '' : banner('warn', 'Non trovo questo fornitore in Anagrafiche. Crealo lì (categoria «Fornitori»), poi premi «🔄 Ricarica fornitori».')) +
       '<div class="gruppo-btn" style="margin-top:10px">' +
-        '<a class="btn" href="' + URL_ANAG_NUOVO + '" target="_blank" rel="noopener">📇 Crea in Anagrafiche</a>' +
+        '<a class="btn" href="' + URL_RUBRICA + '#nuovo-contatto-rubrica" target="_blank" rel="noopener">📇 Crea in Anagrafiche</a>' +   // = URL_ANAG_NUOVO (base.js): scritto così per la prova delle tasse in node
         (t.fornitore ? '<button type="button" class="btn" id="i-copia-nome">📋 Copia il nome</button>' : '') +
         '<button type="button" class="btn" id="i-ricarica">🔄 Ricarica fornitori</button>' +
       '</div>' +
