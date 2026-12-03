@@ -98,9 +98,8 @@ function conteggiFiltri() {
   return {
     attivi: attivi.length,
     daVerificare: attivi.filter(eDaVerificare).length,
-    archiviati: RF.articoli.filter(function (a) { return a.archiviato && !a.nel_cestino }).length,   // v8.1: quelli nel Cestino stanno nel Cestino
-    senzaUsato: attivi.filter(function (a) { return a.n_righe_prezzo && !a.usato.riga }).length,
-    soloCatalogo: attivi.filter(function (a) { return a.n_righe_prezzo && !a.usato.riga && a.n_confronto }).length
+    archiviati: RF.articoli.filter(function (a) { return a.archiviato && !a.nel_cestino }).length   // v8.1: quelli nel Cestino stanno nel Cestino
+    // 8.1.3: «senza prezzo usato» si conta in elencoCerca, sugli articoli trovati
   }
 }
 

@@ -15,7 +15,7 @@ async function disegnaFornitori() {
     '<div class="intestazione"><h1>🏭 Fornitori</h1>' +
       '<div class="gruppo-btn">' +
         '<button type="button" class="btn" id="fo-ricarica">🔄 Ricarica da Anagrafiche</button>' +
-        '<a class="btn btn-primario" href="' + URL_RUBRICA + '" target="_blank" rel="noopener">📇 Crea in Anagrafiche</a>' +
+        '<a class="btn btn-primario" href="' + URL_ANAG_NUOVO + '" target="_blank" rel="noopener">📇 Crea in Anagrafiche</a>' +
       '</div></div>' +
     '<p class="aiuto">I fornitori sono i contatti di Anagrafiche segnati «Fornitori». Nome, telefono e indirizzo si cambiano in Anagrafiche; qui solo i dati d\'acquisto.</p>' +
     (RF.rubricaVuota ? banner('warn', 'Non vedo nessun contatto di Anagrafiche. Il tuo utente deve essere collegato all\'azienda (tabella tm_utenti): chiedi al titolare.') : '') +
@@ -163,7 +163,7 @@ function finestraDiventaFornitore(d) {
         '<li>Torna qui e premi <strong>🔄 Ricarica da Anagrafiche</strong>.</li>' +
         '<li>Scegli il contatto e premi <strong>Collega</strong>.</li></ol>' +
       '<div class="gruppo-btn">' +
-        '<a class="btn" href="' + URL_RUBRICA + '" target="_blank" rel="noopener">📇 Apri Anagrafiche</a>' +
+        '<a class="btn" href="' + URL_ANAG_NUOVO + '" target="_blank" rel="noopener">📇 Apri Anagrafiche</a>' +
         '<button type="button" class="btn" id="dv-copia">📋 Copia il nome</button>' +
         '<button type="button" class="btn" id="dv-ricarica">🔄 Ricarica da Anagrafiche</button></div>' +
       '<label for="dv-contatto">Contatto di Anagrafiche</label><select id="dv-contatto"></select>' +
@@ -233,7 +233,7 @@ async function disegnaFornitore(param) {
   v.innerHTML =
     '<div class="gruppo-btn non-stampare" style="margin-bottom:12px"><button type="button" class="btn" id="fs-indietro">← Fornitori</button></div>' +
     '<div class="scheda"><div class="intestazione"><h1>🏭 ' + esc(f.nome) + '</h1>' +
-      '<a class="btn" href="' + URL_RUBRICA + '" target="_blank" rel="noopener">📇 Apri Anagrafiche</a></div>' +
+      '<a class="btn" href="' + URL_ANAG_CONTATTI + '" target="_blank" rel="noopener">📇 Apri Anagrafiche</a></div>' +
       (k ? '<div class="griglia">' +
         '<div><span class="dim">Indirizzo</span><br>' + esc([k.indirizzo, [k.cap, k.citta].filter(Boolean).join(' '), k.paese].filter(Boolean).join(', ') || '–') + '</div>' +
         '<div><span class="dim">Telefono</span><br>' + (k.telefono ? '<a href="tel:' + esc(k.telefono) + '">📞 ' + esc(k.telefono) + '</a>' : '–') + '</div>' +

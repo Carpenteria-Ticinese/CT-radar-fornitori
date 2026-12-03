@@ -66,7 +66,7 @@ function tasseDelPrezzo(p, catena) {
   return somma > 0 && Number(p.extra) + 1e-9 >= somma ? out : []
 }
 
-// «netto 3.38 + tassa CO2 0.15 = 3.53 CHF/pz» (prezzo per unità dell'articolo, come la colonna CHF)
+// «senza tassa 3.38 + tassa CO2 0.15 = netto 3.53 CHF/pz» (prezzo per unità dell'articolo, come la colonna CHF)
 function testoTassePrezzo(p, unita, catena) {
   var t = tasseDelPrezzo(p, catena)
   if (!t.length) return ''

@@ -492,7 +492,7 @@ var RFC = (function () {
     })
     return out
   }
-  // «netto 3.38 + tassa CO2 0.15 = 3.53»: netto = prezzo CON le tasse per unità del fornitore; fattore = conversione all'unità dell'articolo.
+  // «senza tassa 3.38 + tassa CO2 0.15 = netto 3.53»: netto = prezzo CON le tasse per unità del fornitore; fattore = conversione all'unità dell'articolo.
   // Se i centesimi arrotondati non tornano a vista, si scrivono 4 decimali: la somma scritta deve sempre tornare.
   function testoTasse(netto, tasse, fattore) {
     if (netto == null || !tasse || !tasse.length) return ''

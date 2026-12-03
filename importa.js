@@ -601,7 +601,7 @@ function sceltaFornitore() {
       '<label for="i-forn">Fornitore in Anagrafiche</label><select id="i-forn">' + opzioniFornitori(IMP.contattoId, true) + '</select>' +
       (IMP.contattoId ? '' : banner('warn', 'Non trovo questo fornitore in Anagrafiche. Crealo lì (categoria «Fornitori»), poi premi «🔄 Ricarica fornitori».')) +
       '<div class="gruppo-btn" style="margin-top:10px">' +
-        '<a class="btn" href="' + URL_RUBRICA + '" target="_blank" rel="noopener">📇 Crea in Anagrafiche</a>' +
+        '<a class="btn" href="' + URL_ANAG_NUOVO + '" target="_blank" rel="noopener">📇 Crea in Anagrafiche</a>' +
         (t.fornitore ? '<button type="button" class="btn" id="i-copia-nome">📋 Copia il nome</button>' : '') +
         '<button type="button" class="btn" id="i-ricarica">🔄 Ricarica fornitori</button>' +
       '</div>' +
@@ -1300,7 +1300,7 @@ async function salvaImport() {
     chiudi_vecchia_versione: IMP.sostituisce
   } })
   if (r.error) throw r.error
-  // Fable 23.11: anche il registro delle tasse (Cerca «netto + tassa» e «Assegna la tassa» giusti subito, nella stessa sessione)
+  // Fable 23.11: anche il registro delle tasse (riga della tassa in Cerca e «Assegna la tassa» giuste subito, nella stessa sessione)
   await Promise.all([caricaArticoli(true), caricaTasse(true)])
   var n = r.data.prezzi
   var v = el('vista-importa')

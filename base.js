@@ -10,7 +10,9 @@
 // ─── Configurazione ──────────────────────────────────────────────────────────
 var SUPABASE_URL = 'https://wgidgbauhivdctdxfjnk.supabase.co'
 var SUPABASE_KEY = 'sb_publishable_Ke7MTQGHPYVXvKInfOrUQQ_Ys6qKJvD'
-var URL_RUBRICA  = 'https://carpenteria-ticinese.github.io/CT-rubrica/'
+var URL_RUBRICA  = 'https://carpenteria-ticinese.github.io/CT-rubrica/'   // = app Anagrafiche (stesso indirizzo dell'Hub, card «📇»; QUADRO: Anagrafiche sostituisce la Rubrica)
+var URL_ANAG_NUOVO = URL_RUBRICA + '#nuovo-contatto-rubrica'           // 8.1.3 (Fable F7): «📇 Crea in Anagrafiche» apre il contatto nuovo (come l'Hub e Preventivi)
+var URL_ANAG_CONTATTI = URL_RUBRICA + '#contatti'                      // «📇 Apri Anagrafiche» apre i contatti (come l'Hub)
 var BUCKET_FOTO  = 'rf-foto'
 var BUCKET_DOC   = 'rf-documenti'
 var LIMITE_FILE_MB = 10
@@ -79,6 +81,10 @@ function togliToast() {
 function tag(tipo, icona, testo) {
   return '<span class="tag ' + (tipo || '') + '">' + icona + ' ' + esc(testo) + '</span>'
 }
+// Fable 3.12 (F2): una frase scritta in italiano (dall'app, dal database, dal Worker). Accenti, oppure una parola che in inglese non c'è.
+function fraseItaliana(m) {
+  return /[àèéìòù]/i.test(m) || /(^|[^a-z_])(non|il|lo|la|le|gli|di|del|della|dei|delle|nel|nella|per|che|si|solo|questo|questa|esci|rientra|riprova|scaduta|scaduto|illeggibile|accedi|sessione|manca|nessun|nessuna|errore|articolo|prezzo|fornitore|salvato|trovato)(?![a-z_])/i.test(m)
+}
 function spiegaErrore(e) {
   var m = String((e && (e.message || e.error_description || e.details)) || e || 'errore sconosciuto')
   if (/JWT|jwt expired|invalid claim/i.test(m)) return 'la sessione è scaduta: esci e rientra.'
@@ -88,16 +94,18 @@ function spiegaErrore(e) {
   if (/statement timeout/i.test(m)) return 'il database ci mette troppo a rispondere: riprova fra un minuto.'
   // 8.1.3 (controllo di tutto, riga 8): errori del database in italiano chiaro, mai solo il testo tecnico inglese
   var c = String((e && e.code) || '')
+  // Fable 3.12 (F1, F2): una frase GIÀ in italiano (nostri SQL anche con codice 23514 come «Questo articolo è nel Cestino: … ♻️ Recupera»,
+  // l'app, il Worker) vince SEMPRE sul codice: resta com'è. Le parole sotto non ci sono nei messaggi inglesi di Postgres e PostgREST.
+  if (c === 'P0001' || fraseItaliana(m)) return m
   var nome = function (re) { var x = re.exec(m); return x ? ' (' + x[1] + ')' : '' }
-  if (/PGRST202|42883/.test(c) || /Could not find the function|function .* does not exist/i.test(m)) return 'manca ancora un cambio al database' + nome(/function (?:public\.)?([a-z0-9_]+)/i) + ': niente è stato salvato. Avvisa il Direttore.'
-  if (/PGRST205|42P01/.test(c) || /Could not find the table|relation .* does not exist/i.test(m)) return 'manca ancora un cambio al database' + nome(/(?:table|relation) "?(?:public\.)?'?([a-z0-9_]+)/i) + ': niente è stato salvato. Avvisa il Direttore.'
-  if (/23503/.test(c) || /violates foreign key/i.test(m)) return 'è collegato ad altri dati, il database non lo permette: niente è stato cambiato.'
+  // Fable F3: «niente è stato salvato» non sempre c'entra (anche nelle letture): non si scrive; 42883 da solo è anche «operator does not exist»
+  if (/PGRST202/.test(c) || /Could not find the function|function .* does not exist/i.test(m)) return 'manca ancora un cambio al database' + nome(/function (?:public\.)?([a-z0-9_]+)/i) + '. Avvisa il Direttore.'
+  if (/PGRST205|42P01/.test(c) || /Could not find the table|relation .* does not exist/i.test(m)) return 'manca ancora un cambio al database' + nome(/(?:table|relation) "?(?:public\.)?'?([a-z0-9_]+)/i) + '. Avvisa il Direttore.'
+  if (/23503/.test(c) || /violates foreign key/i.test(m)) return 'un collegamento ad altri dati non va (è collegato ad altro, o manca il dato a cui si collega): niente è stato cambiato.'
   if (/23514/.test(c) || /violates check constraint/i.test(m)) return 'un valore non è accettato dal database (fuori dai limiti): niente è stato salvato.'
   if (/23502/.test(c) || /null value in column/i.test(m)) return 'manca un dato obbligatorio' + nome(/column "([a-z0-9_]+)"/i) + ': niente è stato salvato.'
   if (/22P02|22007|22008/.test(c) || /invalid input syntax|date\/time field value out of range/i.test(m)) return 'un numero o una data non è scritto giusto: niente è stato salvato.'
   if (/22001/.test(c) || /value too long/i.test(m)) return 'un testo è troppo lungo: niente è stato salvato.'
-  // le frasi dei nostri SQL (RAISE … in italiano, codice P0001) e quelle già in italiano restano come sono
-  if (c === 'P0001' || /\b(non|il|la|per|che|già|solo|questo|questa|della|del)\b|[àèéìòù]/i.test(m)) return m
   // da dove viene: un errore del database (Supabase) ha code / details / hint; gli altri (Worker, rete, JavaScript) no (controllo separato 3.12, riserva 3)
   var dalDatabase = !!e && typeof e === 'object' && ('code' in e || 'details' in e || 'hint' in e)
   return (dalDatabase ? 'errore non previsto del database' : 'errore imprevisto') + ' (fai una foto di questo messaggio per il Direttore). Testo tecnico: ' + m
@@ -300,7 +308,7 @@ function bannerCatalogo() {
 }
 var COLONNE_PREZZO_USATO = 'id,articolo_id,fornitore_id,fornitore_nome,arrivato_chf,netto_chf,data_prezzo,data_nel_documento,preferito,da_verificare,' +
   'variante,articolo_archiviato,fornitore_archiviato,fornitore_fuori,scaduto,vecchio,sconto_noto,solo_pacchi_interi,senza_fattore,descrizione_fornitore,' +   // v7.8: descrizione_fornitore per «non è Flumroc»
-  'netto_oggi,fattore,extra,valuta'   // v8.0: «netto + tassa = prezzo» in Cerca
+  'netto_oggi,fattore,extra,valuta'   // v8.0: riga della tassa in Cerca («senza tassa … + tassa … = netto …», 8.1.3)
 
 async function caricaArticoli(forza) {
   if (RF.caricato.articoli && !forza) return true
@@ -721,14 +729,17 @@ window.addEventListener('click', function (e) {
 }, true)
 // 8.1.3 (controllo di tutto, righe 1-2): finestra su 2 schermi (es. 3800 px = 2 × 1900): pagina, barre, finestre e messaggi
 // stanno sul PRIMO schermo, a sinistra (style.css, html.due-schermi), mai a cavallo della cornice.
-// Due schermi = finestra di 2600 px o più, oppure finestra più larga dello schermo (allora la larghezza è quella dello schermo, se è meno di 1800).
+// Due schermi = la FINESTRA è più larga dello schermo (outerWidth > screen.width + 100). Fable 3.12 (F4): outerWidth e screen.width sono punti
+// dello schermo e lo zoom del browser (Ctrl −) non li cambia; innerWidth invece sì. Così lo zoom ridotto, o UN solo schermo largo (3840),
+// non sono presi per 2 schermi. Larghezza di uno schermo in px della pagina = screen.width × innerWidth / outerWidth (con lo zoom).
 function misuraSchermi() {
-  var w = window.innerWidth, s = (window.screen && Number(screen.width)) || 0
-  var piuDiUno = s > 0 && w > s + 100
+  var w = window.innerWidth, s = (window.screen && Number(screen.width)) || 0, o = Number(window.outerWidth) || w
+  var piuDiUno = s > 0 && o > s + 100
   var r = document.documentElement
   if (!r || !r.classList) return   // prove senza pagina (node)
-  r.classList.toggle('due-schermi', w >= 2600 || piuDiUno)
-  if (piuDiUno && s < 1800) r.style.setProperty('--larghezza', s + 'px')
+  r.classList.toggle('due-schermi', piuDiUno)
+  var schermo = Math.floor(s * w / o)
+  if (piuDiUno && schermo < 1800) r.style.setProperty('--larghezza', schermo + 'px')
   else r.style.removeProperty('--larghezza')
 }
 misuraSchermi()
