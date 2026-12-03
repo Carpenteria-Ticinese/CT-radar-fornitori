@@ -98,7 +98,9 @@ function spiegaErrore(e) {
   if (/22001/.test(c) || /value too long/i.test(m)) return 'un testo è troppo lungo: niente è stato salvato.'
   // le frasi dei nostri SQL (RAISE … in italiano, codice P0001) e quelle già in italiano restano come sono
   if (c === 'P0001' || /\b(non|il|la|per|che|già|solo|questo|questa|della|del)\b|[àèéìòù]/i.test(m)) return m
-  return 'errore non previsto del database (fai una foto di questo messaggio per il Direttore). Testo tecnico: ' + m
+  // da dove viene: un errore del database (Supabase) ha code / details / hint; gli altri (Worker, rete, JavaScript) no (controllo separato 3.12, riserva 3)
+  var dalDatabase = !!e && typeof e === 'object' && ('code' in e || 'details' in e || 'hint' in e)
+  return (dalDatabase ? 'errore non previsto del database' : 'errore imprevisto') + ' (fai una foto di questo messaggio per il Direttore). Testo tecnico: ' + m
 }
 // v8.1 (Fable A1, RF_37): 📦 Archivia / ↩️ Ripristina anche del responsabile. Finché il database ha la regola vecchia
 // (rf_t_archivia: solo il titolare) lo rifiuta: si dice in chiaro perché, mai solo «Non riuscito».

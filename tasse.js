@@ -87,7 +87,7 @@ function nTasseDaAssegnare() {
 
 // Banner in cima a Cerca: le tasse da assegnare (gialle) e un errore di lettura (rosso)
 function bannerTasse() {
-  if (RF.tasse.errore) return banner('err', '🔴 <strong>' + esc(RF.tasse.errore) + '</strong>. I prezzi sono giusti (la tassa è dentro), manca solo la scritta «netto + tassa». Esci e rientra; se continua, avvisa il titolare.')
+  if (RF.tasse.errore) return banner('err', '🔴 <strong>' + esc(RF.tasse.errore) + '</strong>. I prezzi sono giusti (la tassa è dentro), manca solo la riga 🧾 della tassa («senza tassa … + tassa … = netto …»). Esci e rientra; se continua, avvisa il titolare.')
   var da = RF.tasse.attive ? RF.tasse.righe.filter(function (x) { return x.stato === 'da_assegnare' }) : []
   if (!da.length) return ''
   return banner('warn', '🟡 <strong>' + (da.length === 1 ? '1 tassa da assegnare' : da.length + ' tasse da assegnare') + '</strong>: non si capisce a quale articolo va. ' +

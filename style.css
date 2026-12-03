@@ -396,6 +396,6 @@ html.due-schermi #toast { left: calc(var(--larghezza) / 2); }
 table.tab .tag { overflow-wrap: normal; }
 table.tab td.num .piccolo { white-space: normal; }
 /* 8.1.3: «🗑️ Elimina i selezionati (0)» spento: la frase accanto dice perché */
-.perche-spento { align-self: center; color: var(--text2); font-size: 15px; }
+.perche-spento { align-self: center; color: var(--text2); font-size: 16px; }
 /* 8.1.3: «🧾 Assegna la tassa»: ricerca fra gli altri prezzi del fornitore */
 #at-cerca { margin: 4px 0 8px; }
