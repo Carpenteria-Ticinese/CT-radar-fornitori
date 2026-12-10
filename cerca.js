@@ -895,37 +895,55 @@ function finestraPrezzoManuale(art) {
     setTimeout(function () { var d = t.getBoundingClientRect().bottom - pf.getBoundingClientRect().top + 8; if (d > 0) c.scrollTop += d }, 0)
   })
   async function salva(f, b) {
+    // 8.1.4 (Fable 10.12, F1, soldi): TUTTI i campi si leggono UNA volta, al clic, prima di ogni attesa; mentre salva campi e tasti
+    // sono spenti. Prima valuta, data, «valido fino», unità e nota si leggevano DOPO la lettura del preferito: chi correggeva un campo
+    // in quel momento salvava un prezzo mai mostrato (es. 10 EUR invece di 10 CHF).
     var v = valori()
-    var contatto = f.q('#m-forn').value
-    if (!contatto) return html(f.q('#m-err'), banner('err', 'Scegli il fornitore.'))
+    var x = { contatto: f.q('#m-forn').value, noto: f.q('#m-noto').checked, valuta: f.q('#m-valuta').value, unita: f.q('#m-unita').value,
+              data: f.q('#m-data').value, fino: f.q('#m-fino').value || null, nota: f.q('#m-nota').value }
+    if (!x.contatto) return html(f.q('#m-err'), banner('err', 'Scegli il fornitore.'))
     if (v.listino == null || v.listino < 0) return html(f.q('#m-err'), banner('err', 'Scrivi il listino.'))
     if (!v.fattore || v.fattore <= 0) return html(f.q('#m-err'), banner('err', 'Il fattore deve essere più di 0.'))
     if (v.s1 >= 100 || v.s2 >= 100 || v.s1 < 0 || v.s2 < 0) return html(f.q('#m-err'), banner('err', 'Gli sconti vanno da 0 a 99.'))
-    b.disabled = true
+    var spenti = Array.prototype.slice.call(f.el.querySelectorAll('.contenuto input, .contenuto select, .contenuto textarea, .finestra button'))
+    spenti.forEach(function (e) { e.disabled = true })
+    html(f.q('#m-err'), '')
+    var pr
     try {
-      var fid = await assicuraFornitoreRadar(contatto)
-      var noto = f.q('#m-noto').checked
+      var fid = await assicuraFornitoreRadar(x.contatto)
       // 8.1.4 (= D1 della 8.2, prove di base 27.11): il preferito NON si cambia mai se l'articolo ne ha già uno. La riga della scheda
       // (rf_articoli) non ha il preferito: si guarda in memoria (caricaArticoli) E nel database adesso (rf_preferiti).
       // Lettura non riuscita = il preferito non si tocca. Il fornitore «solo pacchi interi» non diventa mai preferito da solo.
-      var pr = await conRiprova(function () { return sb.from('rf_preferiti').select('fornitore_id').eq('articolo_id', art.id) })
+      pr = await conRiprova(function () { return sb.from('rf_preferiti').select('fornitore_id').eq('articolo_id', art.id) })
       var haPreferito = !!(articoloDaId(art.id) || {}).preferito_fornitore_id || !!pr.error || (pr.data || []).length > 0
       var soloPacchi = !!((fornitoreDaId(fid) || {}).radar || {}).solo_pacchi_interi
       var r = await sb.rpc('rf_salva_import', { p: {
-        documento: { fornitore_id: fid, tipo: 'altro', data_documento: f.q('#m-data').value, valuta: f.q('#m-valuta').value,
-                     testo: 'Prezzo inserito a mano' + (f.q('#m-nota').value ? ': ' + f.q('#m-nota').value : '') },
-        prezzi: [{ articolo_id: art.id, listino: v.listino, sconto1: noto ? v.s1 : 0, sconto2: noto ? v.s2 : 0, rincaro: noto ? v.r : 0,
-                   extra: v.extra, sconto_noto: noto, valuta: f.q('#m-valuta').value, unita_fornitore: f.q('#m-unita').value,
-                   fattore: v.fattore, data_prezzo: f.q('#m-data').value, valido_fino: f.q('#m-fino').value || null,
-                   nota: f.q('#m-nota').value || null }],
+        documento: { fornitore_id: fid, tipo: 'altro', data_documento: x.data, valuta: x.valuta,
+                     testo: 'Prezzo inserito a mano' + (x.nota ? ': ' + x.nota : '') },
+        prezzi: [{ articolo_id: art.id, listino: v.listino, sconto1: x.noto ? v.s1 : 0, sconto2: x.noto ? v.s2 : 0, rincaro: x.noto ? v.r : 0,
+                   extra: v.extra, sconto_noto: x.noto, valuta: x.valuta, unita_fornitore: x.unita,
+                   fattore: v.fattore, data_prezzo: x.data, valido_fino: x.fino, nota: x.nota || null }],
         // articolo senza preferito: lo diventa questo fornitore (se non vende solo pacchi interi)
         preferiti: (!haPreferito && !soloPacchi) ? [{ articolo_id: art.id, fornitore_id: fid }] : []
       } })
       if (r.error) throw r.error
-      f.chiudi(); await caricaArticoli(true); toast('💾 Prezzo salvato'); ridisegnaArticolo(art.id)
     } catch (e) {
-      b.disabled = false
-      html(f.q('#m-err'), banner('err', esc('Non salvato: ' + spiegaErrore(e))))
+      spenti.forEach(function (e) { e.disabled = false }); ricalcola()   // ricalcola rispegne Sconto 1/2 e Rincaro se la spunta è tolta
+      return html(f.q('#m-err'), banner('err', esc('Non salvato: ' + spiegaErrore(e))))
+    }
+    // Salvato. Da qui un errore non è più «Non salvato»: se l'elenco non si rilegge lo dice il messaggio.
+    if (!pr.error) f.chiudi()
+    var riletto = true
+    try { await caricaArticoli(true) } catch (e2) { riletto = false }
+    toast(riletto ? '💾 Prezzo salvato' : '💾 Prezzo salvato. L\'elenco non si è aggiornato: premi F5.')
+    ridisegnaArticolo(art.id)
+    if (pr.error) {
+      // 8.1.4 (Fable 10.12, N3): il preferito non si è potuto leggere → prezzo salvato, preferito NON toccato. Si dice qui, vicino
+      // al tasto: la finestra resta aperta con la frase, «💾 Salva prezzo» sparisce (niente secondo salvataggio), «Annulla» diventa «Chiudi».
+      html(f.q('#m-err'), banner('warn', '⚠️ <strong>Prezzo salvato.</strong> Il fornitore preferito NON è stato toccato: non sono riuscito a leggere se l\'articolo ne ha già uno (' +
+        esc(spiegaErrore(pr.error)) + '). Se serve, sceglilo nella scheda con «⭐ Cambia preferito».'))
+      b.remove()
+      spenti.forEach(function (e) { if (e.isConnected && e.closest('footer, header')) { e.disabled = false; if (e.textContent === 'Annulla') e.textContent = 'Chiudi' } })
     }
   }
 }
