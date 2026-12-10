@@ -179,7 +179,16 @@ async function leggiUnPrezzo(id) {
 }
 
 // Finestra del titolare: a quale articolo va la tassa. Mai una scelta già fatta: la proposta (la riga sopra) è solo scritta.
+// 8.1.4 (controllo separato 10.12, NO-2): doppio tocco sul tasto della scheda = UNA finestra. Mentre la finestra si prepara (letture)
+// o è aperta, un altro clic non ne apre una seconda (prima: 2 finestre; usando quella sotto, errore rosso «già decisa»).
+var ASSEGNA = { prepara: false, fin: null }
 async function finestraAssegnaTassa(art, dopo) {
+  if (ASSEGNA.prepara) return
+  if (ASSEGNA.fin && typeof FIN !== 'undefined' && FIN.indexOf(ASSEGNA.fin) >= 0) return
+  ASSEGNA.prepara = true
+  try { ASSEGNA.fin = (await preparaAssegnaTassa(art, dopo)) || null } finally { ASSEGNA.prepara = false }
+}
+async function preparaAssegnaTassa(art, dopo) {
   var x = RF.tasse.daAssegnarePerArticolo[art.id]
   if (!x || !RF.gestisce) return   // v8.1 (Fable R4): anche il responsabile (RF_37)
   if (!(await sessioneValida())) return
@@ -268,7 +277,9 @@ async function finestraAssegnaTassa(art, dopo) {
     }
   }
   // 8.1.4 (QUADRO 25.11): la domanda dice QUALE tassa e QUALE articolo (prima: «Il prezzo ha già un extra di …», senza nomi).
-  var nomeT = String(x.descrizione || '').replace(/\s+/g, ' ').trim() || RFC.nomeTassa(x.descrizione)
+  // 8.1.4 (controllo separato 10.12): il nome è la descrizione SENZA l'importo in fondo (l'importo si scrive una volta sola);
+  // descrizione vuota o soltanto «Tassa» = nessun nome («Tassa forse già dentro», mai «Tassa «tassa»»).
+  var nomeR = RFC.nomeRigaTassa(x.descrizione), nomeHtml = nomeR ? ' «' + esc(nomeR) + '»' : ''
   async function eseguiScelta(f, modo) {
     var sc = f.q('.contenuto').querySelector('input[name="at-prezzo"]:checked')
     if (modo !== 'non_tassa' && !sc) return errore('Scegli l\'articolo a cui va la tassa.')
@@ -279,9 +290,9 @@ async function finestraAssegnaTassa(art, dopo) {
       return errore(esc('Tassa NON sommata: ' + no + '. Resta gialla. ' + stradaTassa(no, 'scheda')))
     }
     // la tassa può essere già nel prezzo (gialla vecchia ancora attiva, offerta nuova che l'ha sommata da sola): si chiede prima (controllo 25.11)
-    if (modo === 'somma' && Number(dest.extra) > 0 && !(await conferma('Tassa «' + nomeT + '» forse già dentro', '<strong>' + esc(dest.codice || '') + '</strong> · ' + esc(dest.descrizione_fornitore || dest.descrizione || '') + ' ha già un extra di ' + RFC.fmt(dest.extra, 4) + '. ' +
-      'La tassa <strong>«' + esc(nomeT) + '» ' + RFC.fmt(x.importo, 4) + '</strong> forse è già lì: allora premi Annulla, poi «✅ È già dentro». Sommarla lo stesso?', 'Somma lo stesso', false, 700))) return
-    if (modo === 'non_tassa' && !(await conferma('Non è una tassa', 'La riga <strong>«' + esc(nomeT) + '» ' + RFC.fmt(x.importo, 4) + '</strong> resta un articolo con il suo prezzo, come tutti gli altri. Va bene?', '🚫 Non è una tassa', false, 700))) return
+    if (modo === 'somma' && Number(dest.extra) > 0 && !(await conferma(nomeR ? 'Tassa forse già dentro: «' + nomeR + '»' : 'Tassa forse già dentro', '<strong>' + esc(dest.codice || '') + '</strong> · ' + esc(dest.descrizione_fornitore || dest.descrizione || '') + ' ha già un extra di ' + RFC.fmt(dest.extra, 4) + '. ' +
+      'La tassa' + nomeHtml + ' <strong>' + RFC.fmt(x.importo, 4) + '</strong> forse è già lì: allora premi Annulla, poi «✅ È già dentro». Sommarla lo stesso?', 'Somma lo stesso', false, 700))) return
+    if (modo === 'non_tassa' && !(await conferma('Non è una tassa', 'La riga' + (nomeHtml || ' della tassa') + ' <strong>' + RFC.fmt(x.importo, 4) + '</strong> resta un articolo con il suo prezzo, come tutti gli altri. Va bene?', '🚫 Non è una tassa', false, 700))) return
     if (!(await sessioneValida())) return
     var r = await sb.rpc('rf_assegna_tassa', { p_tassa: x.id, p_modo: modo, p_prezzo: sc ? sc.value : null })
     if (r.error) {
@@ -294,4 +305,5 @@ async function finestraAssegnaTassa(art, dopo) {
     toast(modo === 'somma' ? '➕ Tassa sommata: salvato' : modo === 'dentro' ? '✅ Segnata «già dentro»: salvato' : '🚫 Non è una tassa: salvato')
     if (dopo) dopo()
   }
+  return fin   // finestraAssegnaTassa: la finestra aperta (un altro clic non ne apre una seconda)
 }

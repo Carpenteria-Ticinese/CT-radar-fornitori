@@ -864,21 +864,28 @@ function finestraPrezzoManuale(art) {
       { testo: '💾 Salva prezzo', classe: 'btn-primario', azione: salva }
     ]
   })
+  // 8.1.4 (controllo separato 10.12, NO-1, soldi): con «Conosco lo sconto» tolto il prezzo si salva SENZA sconti e rincaro (il listino
+  // è il netto). Prima l'anteprima contava lo stesso gli sconti scritti (8.50) e il database salvava 10.00. Ora i 3 campi si spengono
+  // e l'anteprima conta 0, come il salvataggio. Rimettendo la spunta tornano accesi con i numeri di prima.
   function valori() {
+    var noto = fin.q('#m-noto').checked
     return {
-      listino: RFC.numero(fin.q('#m-listino').value), s1: RFC.numero(fin.q('#m-s1').value) || 0,
-      s2: RFC.numero(fin.q('#m-s2').value) || 0, r: RFC.numero(fin.q('#m-r').value) || 0,
+      listino: RFC.numero(fin.q('#m-listino').value), s1: noto ? RFC.numero(fin.q('#m-s1').value) || 0 : 0,
+      s2: noto ? RFC.numero(fin.q('#m-s2').value) || 0 : 0, r: noto ? RFC.numero(fin.q('#m-r').value) || 0 : 0,
       extra: RFC.numero(fin.q('#m-extra').value) || 0, fattore: RFC.numero(fin.q('#m-fattore').value)
     }
   }
   function ricalcola() {
+    var noto = fin.q('#m-noto').checked
+    ;['#m-s1', '#m-s2', '#m-r'].forEach(function (s) { fin.q(s).disabled = !noto })
     var v = valori()
     if (v.listino == null) return html(fin.q('#m-calcolo'), 'Netto: scrivi il listino.')
     var n = RFC.nettoBase(v.listino, v.s1, v.s2, v.r, v.extra)
     html(fin.q('#m-calcolo'), 'Netto: <strong>' + RFC.fmt(n) + ' ' + fin.q('#m-valuta').value + '</strong>' +
+      (noto ? '' : ' <span class="piccolo">(senza sconti e rincaro: hai tolto «Conosco lo sconto»)</span>') +
       (v.fattore && v.fattore !== 1 ? ' → ' + RFC.fmt(RFC.nettoUnita(n, v.fattore)) + ' per ' + esc(art.unita) : ''))   // v8.3: come netto_unita del database
   }
-  fin.el.querySelectorAll('input, select').forEach(function (i) { i.addEventListener('input', ricalcola) })
+  fin.el.querySelectorAll('input, select').forEach(function (i) { i.addEventListener('input', ricalcola); i.addEventListener('change', ricalcola) })
   ricalcola()
   async function salva(f, b) {
     var v = valori()

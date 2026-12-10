@@ -461,11 +461,18 @@ var RFC = (function () {
     // 8.1.4 (QUADRO 25.11): mai «tassa» da sola. Se il tipo non si riconosce si scrive il nome che dà il fornitore,
     // senza l'importo e l'unità in fondo («VOC-Abgabe 0.05 CHF/kg» → «VOC-Abgabe»), al massimo 40 caratteri.
     // «tassa» da sola solo se la descrizione è vuota o è soltanto la parola tassa.
-    var n = d.replace(/\s+/g, ' ').trim()
-      .replace(/(\s|^)[-+]?\d[\d'’.,]*\s*(%|chf|eur|euro|fr\.?|sfr\.?)?(\s*(\/|per)\s*\S+)?\s*$/i, '').replace(/[\s:;,.\-–—]+$/, '').trim()
-    if (!n || /^(tassa|tasse)$/i.test(n)) return 'tassa'
-    if (n.length > 40) n = n.slice(0, 39).replace(/\s+\S*$/, '') + '…'
+    var n = nomeRigaTassa(d)
+    if (!n) return 'tassa'
     return /^tass/i.test(n) ? n.charAt(0).toLowerCase() + n.slice(1) : 'tassa «' + n + '»'
+  }
+  // 8.1.4 (controllo separato 10.12): la descrizione del fornitore SENZA l'importo e l'unità in fondo («VOC-Abgabe 0.50» → «VOC-Abgabe»),
+  // al massimo 40 caratteri. '' se è vuota o è soltanto la parola tassa (allora la domanda dice «Tassa», senza un nome inventato).
+  function nomeRigaTassa(desc) {
+    var n = String(desc || '').replace(/\s+/g, ' ').trim()
+      .replace(/(\s|^)[-+]?\d[\d'’.,]*\s*(%|chf|eur|euro|fr\.?|sfr\.?)?(\s*(\/|per)\s*\S+)?\s*$/i, '').replace(/[\s:;,.\-–—]+$/, '').trim()
+    if (!n || /^(tassa|tasse)$/i.test(n)) return ''
+    if (n.length > 40) n = n.slice(0, 39).replace(/\s+\S*$/, '') + '…'
+    return n
   }
   // ── L'unità della tassa (controllo separato 24.11.2026, «mai indovinare»): UNA regola sola, per la somma da sola e per quella a mano.
   // La tassa si somma solo se tassa e articolo hanno la STESSA unità scritta (con le abbreviazioni) e la tassa non è in percento.
@@ -645,7 +652,7 @@ var RFC = (function () {
     descrizioneNorm: descrizioneNorm, nomeNorm: nomeNorm,
     codiceValido: codiceValido, perchéCodiceNonValido: perchéCodiceNonValido, proponiCodice: proponiCodice,
     siglaUnita: siglaUnita, stessaUnita: stessaUnita, proponiFattore: proponiFattore, preparaRighe: preparaRighe,
-    eTassa: eTassa, nomeTassa: nomeTassa, motivoTassa: motivoTassa, motivoUnitaTassa: motivoUnitaTassa, sommaTassa: sommaTassa, applicaTasse: applicaTasse, testoTasse: testoTasse,
+    eTassa: eTassa, nomeTassa: nomeTassa, nomeRigaTassa: nomeRigaTassa, motivoTassa: motivoTassa, motivoUnitaTassa: motivoUnitaTassa, sommaTassa: sommaTassa, applicaTasse: applicaTasse, testoTasse: testoTasse,
     PASSO_CHF_DI_BASE: PASSO_CHF_DI_BASE, perEccesso: perEccesso, nettoChf: nettoChf,
     fmt: fmt, fmtPct: fmtPct, fmtData: fmtData, timbro: timbro, oggiISO: oggiISO, dataISO: dataISO
   }
