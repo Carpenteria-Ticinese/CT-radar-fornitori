@@ -250,6 +250,10 @@ td.origine { overflow-wrap: anywhere; }
 .finestra footer { padding: 10px 16px; border-top: 1px solid var(--border-lt); display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
 .finestra footer .btn { max-width: 100%; white-space: normal; }
 .finestra .scelta { overflow-wrap: anywhere; }   /* nomi lunghi senza spazi: a capo, niente scorrimento di lato */
+/* 8.1.4 (Direttore 10.12): una parte che resta sempre a vista in fondo alla finestra, sopra i tasti (es. il «Netto» di «✍️ Prezzo a mano») */
+.finestra .piede-fisso { position: sticky; bottom: -12px; margin: 12px 0 -12px; padding: 8px 0 12px; background: var(--surface); z-index: 1; }
+.finestra .piede-fisso .banner { margin: 8px 0 0; }
+.finestra .piede-fisso .banner:first-child { margin-top: 0; }
 @media (max-width: 600px) {
   .finestra-sfondo { padding: 0; }
   .finestra { max-height: 100vh; height: 100vh; max-height: 100dvh; height: 100dvh; border-radius: 0; }

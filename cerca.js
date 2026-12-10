@@ -858,7 +858,8 @@ function finestraPrezzoManuale(art) {
       '</div>' +
       '<label class="scelta"><input type="checkbox" id="m-noto" checked> Conosco lo sconto (togli la spunta se hai solo il netto)</label>' +
       '<label for="m-nota">Nota (es. «al telefono con Rossi»)</label><input id="m-nota">' +
-      '<div id="m-calcolo" class="banner info" style="margin-top:12px"></div><div id="m-err"></div>',
+      // 8.1.4 (Direttore 10.12): il netto è il prezzo che si salva: sempre a vista in fondo, sopra i tasti, anche con la finestra da scorrere
+      '<div class="piede-fisso"><div id="m-calcolo" class="banner info" style="margin:0"></div><div id="m-err"></div></div>',
     pulsanti: [
       { testo: 'Annulla', sinistra: true, azione: function (f) { f.chiudi() } },
       { testo: '💾 Salva prezzo', classe: 'btn-primario', azione: salva }
@@ -887,6 +888,12 @@ function finestraPrezzoManuale(art) {
   }
   fin.el.querySelectorAll('input, select').forEach(function (i) { i.addEventListener('input', ricalcola); i.addEventListener('change', ricalcola) })
   ricalcola()
+  // 8.1.4: il campo dove si scrive non resta nascosto sotto il «Netto» fisso in fondo (es. «Nota» a 1366×768): si scorre quanto serve
+  fin.el.addEventListener('focusin', function (ev) {
+    var t = ev.target, pf = fin.q('.piede-fisso'), c = fin.q('.contenuto')
+    if (!pf || !c || !t || pf.contains(t) || !t.getBoundingClientRect) return
+    setTimeout(function () { var d = t.getBoundingClientRect().bottom - pf.getBoundingClientRect().top + 8; if (d > 0) c.scrollTop += d }, 0)
+  })
   async function salva(f, b) {
     var v = valori()
     var contatto = f.q('#m-forn').value
