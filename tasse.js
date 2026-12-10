@@ -260,11 +260,11 @@ async function finestraAssegnaTassa(art, dopo) {
   async function esegui(f, modo) {
     if (inCorso) return
     inCorso = true
-    var tasti = f.el.querySelectorAll('footer button')
+    var tasti = f.el && f.el.querySelectorAll ? f.el.querySelectorAll('footer button') : []   // (prove in node: finestra senza el)
     tasti.forEach(function (b) { b.disabled = true })
     try { await eseguiScelta(f, modo) } finally {
       inCorso = false
-      if (FIN.indexOf(f) >= 0) tasti.forEach(function (b) { b.disabled = false })
+      if (typeof FIN === 'undefined' || FIN.indexOf(f) >= 0) tasti.forEach(function (b) { b.disabled = false })
     }
   }
   // 8.1.4 (QUADRO 25.11): la domanda dice QUALE tassa e QUALE articolo (prima: «Il prezzo ha già un extra di …», senza nomi).
