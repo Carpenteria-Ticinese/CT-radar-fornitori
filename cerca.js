@@ -935,13 +935,16 @@ function finestraPrezzoManuale(art) {
     if (!pr.error) f.chiudi()
     var riletto = true
     try { await caricaArticoli(true) } catch (e2) { riletto = false }
-    toast(riletto ? '💾 Prezzo salvato' : '💾 Prezzo salvato. L\'elenco non si è aggiornato: premi F5.')
+    // con la frase del preferito (sotto) niente toast: coprirebbe la frase
+    if (!pr.error) toast(riletto ? '💾 Prezzo salvato' : '💾 Prezzo salvato. L\'elenco non si è aggiornato: premi F5.')
+    else { RF.modificato = false; if (el('toast')) el('toast').hidden = true }   // come il toast «salvato»; e un toast di prima non copre la frase
     ridisegnaArticolo(art.id)
     if (pr.error) {
       // 8.1.4 (Fable 10.12, N3): il preferito non si è potuto leggere → prezzo salvato, preferito NON toccato. Si dice qui, vicino
       // al tasto: la finestra resta aperta con la frase, «💾 Salva prezzo» sparisce (niente secondo salvataggio), «Annulla» diventa «Chiudi».
-      html(f.q('#m-err'), banner('warn', '⚠️ <strong>Prezzo salvato.</strong> Il fornitore preferito NON è stato toccato: non sono riuscito a leggere se l\'articolo ne ha già uno (' +
-        esc(spiegaErrore(pr.error)) + '). Se serve, sceglilo nella scheda con «⭐ Cambia preferito».'))
+      html(f.q('#m-err'), banner('warn', '<strong>Prezzo salvato.</strong> Il fornitore preferito NON è stato toccato: non sono riuscito a leggere se l\'articolo ne ha già uno (' +
+        esc(String(spiegaErrore(pr.error)).replace(/\.\s*$/, '')) + '). Se serve, sceglilo nella scheda con «⭐ Cambia preferito».' +
+        (riletto ? '' : ' L\'elenco non si è aggiornato: premi F5.')))
       b.remove()
       spenti.forEach(function (e) { if (e.isConnected && e.closest('footer, header')) { e.disabled = false; if (e.textContent === 'Annulla') e.textContent = 'Chiudi' } })
     }
