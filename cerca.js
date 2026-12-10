@@ -876,7 +876,7 @@ function finestraPrezzoManuale(art) {
     if (v.listino == null) return html(fin.q('#m-calcolo'), 'Netto: scrivi il listino.')
     var n = RFC.nettoBase(v.listino, v.s1, v.s2, v.r, v.extra)
     html(fin.q('#m-calcolo'), 'Netto: <strong>' + RFC.fmt(n) + ' ' + fin.q('#m-valuta').value + '</strong>' +
-      (v.fattore && v.fattore !== 1 ? ' → ' + RFC.fmt(n / v.fattore) + ' per ' + esc(art.unita) : ''))
+      (v.fattore && v.fattore !== 1 ? ' → ' + RFC.fmt(RFC.nettoUnita(n, v.fattore)) + ' per ' + esc(art.unita) : ''))   // v8.3: come netto_unita del database
   }
   fin.el.querySelectorAll('input, select').forEach(function (i) { i.addEventListener('input', ricalcola) })
   ricalcola()
@@ -891,6 +891,12 @@ function finestraPrezzoManuale(art) {
     try {
       var fid = await assicuraFornitoreRadar(contatto)
       var noto = f.q('#m-noto').checked
+      // 8.1.4 (= D1 della 8.2, prove di base 27.11): il preferito NON si cambia mai se l'articolo ne ha già uno. La riga della scheda
+      // (rf_articoli) non ha il preferito: si guarda in memoria (caricaArticoli) E nel database adesso (rf_preferiti).
+      // Lettura non riuscita = il preferito non si tocca. Il fornitore «solo pacchi interi» non diventa mai preferito da solo.
+      var pr = await conRiprova(function () { return sb.from('rf_preferiti').select('fornitore_id').eq('articolo_id', art.id) })
+      var haPreferito = !!(articoloDaId(art.id) || {}).preferito_fornitore_id || !!pr.error || (pr.data || []).length > 0
+      var soloPacchi = !!((fornitoreDaId(fid) || {}).radar || {}).solo_pacchi_interi
       var r = await sb.rpc('rf_salva_import', { p: {
         documento: { fornitore_id: fid, tipo: 'altro', data_documento: f.q('#m-data').value, valuta: f.q('#m-valuta').value,
                      testo: 'Prezzo inserito a mano' + (f.q('#m-nota').value ? ': ' + f.q('#m-nota').value : '') },
@@ -899,8 +905,7 @@ function finestraPrezzoManuale(art) {
                    fattore: v.fattore, data_prezzo: f.q('#m-data').value, valido_fino: f.q('#m-fino').value || null,
                    nota: f.q('#m-nota').value || null }],
         // articolo senza preferito: lo diventa questo fornitore (se non vende solo pacchi interi)
-        preferiti: (!art.preferito_fornitore_id && !((fornitoreDaId(fid) || {}).radar || {}).solo_pacchi_interi)
-          ? [{ articolo_id: art.id, fornitore_id: fid }] : []
+        preferiti: (!haPreferito && !soloPacchi) ? [{ articolo_id: art.id, fornitore_id: fid }] : []
       } })
       if (r.error) throw r.error
       f.chiudi(); await caricaArticoli(true); toast('💾 Prezzo salvato'); ridisegnaArticolo(art.id)

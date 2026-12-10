@@ -44,12 +44,57 @@ var RFC = (function () {
     return neg ? Math.abs(n) : n
   }
 
+  // ── Conto in decimale ESATTO, come numeric del database (v8.3, D3 delle prove di base 27.11.2026) ──
+  // In virgola mobile 0.947 × 0.85 = 0.80494999…: a 4 decimali 0.8049, a schermo 0.80. Il database fa il conto esatto:
+  // 0.80495 → 0.8050 → a schermo 0.81. L'anteprima prima del Salva diceva quindi 1 centesimo in meno di quello salvato.
+  // Qui ogni numero si prende come l'app lo manda al database (String(x), la cifra scritta: «0.947»), entra con la scala
+  // della sua colonna (listino, sconti, rincaro, extra, netto: 4 decimali; fattore: 6) e il conto si fa con interi grandi (BigInt).
+  // Arrotondamento: metà lontano da zero, come round() di Postgres.
+  // NIENTE numeri BigInt scritti («10n»): in un browser senza BigInt tutto calcolo.js non si caricherebbe. Lì resta il conto di prima.
+  var ESATTO = typeof BigInt === 'function'
+  var B0 = ESATTO ? BigInt(0) : 0, B1 = ESATTO ? BigInt(1) : 1, B2 = ESATTO ? BigInt(2) : 2
+  function dieci(k) { return BigInt('1' + new Array(k + 1).join('0')) }        // 10^k
+  function tonda(a, b) {                                                     // a / b arrotondato, metà lontano da zero (b > 0)
+    var neg = a < B0
+    if (neg) a = -a
+    var q = (B2 * a + b) / (B2 * b)
+    return neg ? -q : q
+  }
+  function inColonna(x, scala) {                                             // numero → intero × 10^scala (come il cast a numeric(…,scala))
+    var m = /^(-?)(\d+)(?:\.(\d+))?(?:e([+-]?\d+))?$/i.exec(String(Number(x) || 0))
+    if (!m) return null
+    var dec = m[3] || '', esp = (m[4] ? Number(m[4]) : 0) - dec.length + scala   // valore × 10^scala = cifre × 10^esp
+    var n = BigInt(m[2] + dec)
+    n = esp >= 0 ? n * dieci(esp) : tonda(n, dieci(-esp))
+    return m[1] ? -n : n
+  }
+  function numeroDa(q, scala) { return Number(q.toString() + 'e-' + scala) }   // intero × 10^-scala → numero (il più vicino)
+
   // ── Il netto ───────────────────────────────────────────────────────────────
+  // netto_base = round(listino × (1 − s1/100) × (1 − s2/100) × (1 + r/100) + extra, 4)   (03_SCHEMA_RADAR, colonna calcolata)
   function nettoBase(listino, sconto1, sconto2, rincaro, extra) {
-    var l = Number(listino) || 0
-    var v = l * (1 - (Number(sconto1) || 0) / 100) * (1 - (Number(sconto2) || 0) / 100) *
-            (1 + (Number(rincaro) || 0) / 100) + (Number(extra) || 0)
-    return arrotonda(v, 4)
+    if (!ESATTO) {
+      var l = Number(listino) || 0
+      var v = l * (1 - (Number(sconto1) || 0) / 100) * (1 - (Number(sconto2) || 0) / 100) *
+              (1 + (Number(rincaro) || 0) / 100) + (Number(extra) || 0)
+      return arrotonda(v, 4)
+    }
+    // tutto × 10^4; (1 − s/100) = (10^6 − s×10^4) / 10^6: il prodotto ha 4 + 18 decimali
+    var C = dieci(6)
+    var num = inColonna(listino, 4) * (C - inColonna(sconto1, 4)) * (C - inColonna(sconto2, 4)) * (C + inColonna(rincaro, 4)) +
+              inColonna(extra, 4) * dieci(18)
+    return numeroDa(tonda(num, dieci(18)), 4)
+  }
+
+  // netto per unità dell'articolo, nella valuta del prezzo: rf_v_prezzi_attuali.netto_unita = round(netto / fattore, 4)
+  // (prima a 4 decimali, poi a schermo a 2: 0.0099 ÷ 2 = 0.00495 → 0.0050 → 0.01, come il database; mai 0.00)
+  function nettoUnita(netto, fattore) {
+    if (netto == null || netto === '' || !isFinite(netto) || !fattore || !isFinite(fattore)) return null
+    if (!ESATTO) return arrotonda(Number(netto) / Number(fattore), 4)
+    var F = inColonna(fattore, 6)
+    if (!(F > B0)) return null
+    // (N / 10^4) / (F / 10^6) a 4 decimali = N × 10^6 / F
+    return numeroDa(tonda(inColonna(netto, 4) * dieci(6), F), 4)
   }
 
   // Dalla lista «modifiche» dell'AI (sconti e supplementi nell'ordine scritto)
@@ -243,10 +288,26 @@ var RFC = (function () {
     return arrotonda(Math.ceil(arrotonda(x / p, 9)) * p, 4)
   }
   // netto per unità dell'articolo in CHF, come rf_v_prezzi_attuali.netto_chf
+  // v8.3: in decimale esatto come la vista (round(netto / fattore, 4); EUR: rf_chf_da_eur(netto / fattore × cambio, passo)).
   function nettoChf(netto, fattore, valuta, cambio, passo) {
     if (netto == null || !fattore) return null
-    if (valuta === 'EUR') return perEccesso(netto / fattore * (Number(cambio) || 1), passo)
-    return arrotonda(netto / fattore, 4)
+    if (!ESATTO) {
+      if (valuta === 'EUR') return perEccesso(netto / fattore * (Number(cambio) || 1), passo)
+      return arrotonda(netto / fattore, 4)
+    }
+    if (valuta !== 'EUR') return nettoUnita(netto, fattore)
+    var F = inColonna(fattore, 6)
+    if (!(F > B0)) return null
+    // x = (N / 10^4) / (F / 10^6) × (K / 10^12) = N × K / (F × 10^10)   (cambio con 12 decimali: la colonna ne ha 6)
+    var num = inColonna(netto, 4) * inColonna(Number(cambio) || 1, 12), den = F * dieci(10)
+    var p = Number(passo)
+    if (!(p > 0)) return numeroDa(tonda(num * dieci(4), den), 4)
+    // ceil(round(x / passo, 9)) × passo, a 4 decimali (passo con 12 decimali: la colonna ne ha 2)
+    var P = inColonna(p, 12)
+    var t = tonda(num * dieci(12) * dieci(9), den * P)                          // round(x / passo, 9) × 10^9
+    var D9 = dieci(9), c = t / D9
+    if (t % D9 !== B0 && t > B0) c = c + B1                                      // ceil
+    return numeroDa(tonda(c * P, dieci(8)), 4)                                   // c × P / 10^12, a 4 decimali
   }
 
   // ── Righe dell'AI → righe del programma (regole fisse) ─────────────────────
@@ -397,7 +458,14 @@ var RFC = (function () {
     if (/smaltim/i.test(d)) return 'tassa smaltimento'
     if (/vrg|recycl|riciclag|raee|conai/i.test(d)) return 'tassa riciclaggio'
     if (/ambient/i.test(d)) return 'tassa ambiente'
-    return 'tassa'
+    // 8.1.4 (QUADRO 25.11): mai «tassa» da sola. Se il tipo non si riconosce si scrive il nome che dà il fornitore,
+    // senza l'importo e l'unità in fondo («VOC-Abgabe 0.05 CHF/kg» → «VOC-Abgabe»), al massimo 40 caratteri.
+    // «tassa» da sola solo se la descrizione è vuota o è soltanto la parola tassa.
+    var n = d.replace(/\s+/g, ' ').trim()
+      .replace(/(\s|^)[-+]?\d[\d'’.,]*\s*(%|chf|eur|euro|fr\.?|sfr\.?)?(\s*(\/|per)\s*\S+)?\s*$/i, '').replace(/[\s:;,.\-–—]+$/, '').trim()
+    if (!n || /^(tassa|tasse)$/i.test(n)) return 'tassa'
+    if (n.length > 40) n = n.slice(0, 39).replace(/\s+\S*$/, '') + '…'
+    return /^tass/i.test(n) ? n.charAt(0).toLowerCase() + n.slice(1) : 'tassa «' + n + '»'
   }
   // ── L'unità della tassa (controllo separato 24.11.2026, «mai indovinare»): UNA regola sola, per la somma da sola e per quella a mano.
   // La tassa si somma solo se tassa e articolo hanno la STESSA unità scritta (con le abbreviazioni) e la tassa non è in percento.
@@ -571,7 +639,7 @@ var RFC = (function () {
   }
 
   return {
-    arrotonda: arrotonda, numero: numero, nettoBase: nettoBase, modificheInCampi: modificheInCampi,
+    arrotonda: arrotonda, numero: numero, nettoBase: nettoBase, nettoUnita: nettoUnita, modificheInCampi: modificheInCampi,
     nettoNonTorna: nettoNonTorna, variazionePct: variazionePct,
     senzaAccenti: senzaAccenti, perRicerca: perRicerca, corrisponde: corrisponde,
     descrizioneNorm: descrizioneNorm, nomeNorm: nomeNorm,

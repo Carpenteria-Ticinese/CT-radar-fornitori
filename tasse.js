@@ -253,7 +253,23 @@ async function finestraAssegnaTassa(art, dopo) {
     html('at-err', banner('err', testo))
     var d = el('at-err'); if (d && d.scrollIntoView) d.scrollIntoView({ block: 'nearest' })
   }
+  // 8.1.4 (QUADRO 25.11, doppio tocco): mentre una scelta lavora i tasti della finestra sono spenti e una seconda battuta non fa niente.
+  // Prima: un doppio tocco veloce sul telefono mandava due volte la scelta (la seconda finiva sul «Sì» della domanda, che compare
+  // nello stesso posto, o il database la rifiutava con un errore rosso inutile «già decisa»).
+  var inCorso = false
   async function esegui(f, modo) {
+    if (inCorso) return
+    inCorso = true
+    var tasti = f.el.querySelectorAll('footer button')
+    tasti.forEach(function (b) { b.disabled = true })
+    try { await eseguiScelta(f, modo) } finally {
+      inCorso = false
+      if (FIN.indexOf(f) >= 0) tasti.forEach(function (b) { b.disabled = false })
+    }
+  }
+  // 8.1.4 (QUADRO 25.11): la domanda dice QUALE tassa e QUALE articolo (prima: «Il prezzo ha già un extra di …», senza nomi).
+  var nomeT = String(x.descrizione || '').replace(/\s+/g, ' ').trim() || RFC.nomeTassa(x.descrizione)
+  async function eseguiScelta(f, modo) {
     var sc = f.q('.contenuto').querySelector('input[name="at-prezzo"]:checked')
     if (modo !== 'non_tassa' && !sc) return errore('Scegli l\'articolo a cui va la tassa.')
     var dest = tutti.filter(function (p) { return sc && p.id === sc.value })[0] || {}
@@ -263,8 +279,9 @@ async function finestraAssegnaTassa(art, dopo) {
       return errore(esc('Tassa NON sommata: ' + no + '. Resta gialla. ' + stradaTassa(no, 'scheda')))
     }
     // la tassa può essere già nel prezzo (gialla vecchia ancora attiva, offerta nuova che l'ha sommata da sola): si chiede prima (controllo 25.11)
-    if (modo === 'somma' && Number(dest.extra) > 0 && !(await conferma('Tassa forse già dentro', 'Il prezzo ha già un extra di ' + RFC.fmt(dest.extra, 4) + '. Se la tassa è già lì premi Annulla, poi «✅ È già dentro». Sommarla lo stesso?', 'Somma lo stesso'))) return
-    if (modo === 'non_tassa' && !(await conferma('Non è una tassa', 'La riga resta un articolo con il suo prezzo, come tutti gli altri. Va bene?', '🚫 Non è una tassa'))) return
+    if (modo === 'somma' && Number(dest.extra) > 0 && !(await conferma('Tassa «' + nomeT + '» forse già dentro', '<strong>' + esc(dest.codice || '') + '</strong> · ' + esc(dest.descrizione_fornitore || dest.descrizione || '') + ' ha già un extra di ' + RFC.fmt(dest.extra, 4) + '. ' +
+      'La tassa <strong>«' + esc(nomeT) + '» ' + RFC.fmt(x.importo, 4) + '</strong> forse è già lì: allora premi Annulla, poi «✅ È già dentro». Sommarla lo stesso?', 'Somma lo stesso', false, 700))) return
+    if (modo === 'non_tassa' && !(await conferma('Non è una tassa', 'La riga <strong>«' + esc(nomeT) + '» ' + RFC.fmt(x.importo, 4) + '</strong> resta un articolo con il suo prezzo, come tutti gli altri. Va bene?', '🚫 Non è una tassa', false, 700))) return
     if (!(await sessioneValida())) return
     var r = await sb.rpc('rf_assegna_tassa', { p_tassa: x.id, p_modo: modo, p_prezzo: sc ? sc.value : null })
     if (r.error) {

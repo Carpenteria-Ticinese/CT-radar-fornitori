@@ -16,7 +16,7 @@ var URL_ANAG_CONTATTI = URL_RUBRICA + '#contatti'                      // «📇
 var BUCKET_FOTO  = 'rf-foto'
 var BUCKET_DOC   = 'rf-documenti'
 var LIMITE_FILE_MB = 10
-var APP_VERSIONE = '8.13'   // 8.1.3 (non è un numero per aggiorna.js: si scrive 8.13, come 8.31); uguale a versione.json, data-versione e ogni ?v= in index.html
+var APP_VERSIONE = '8.14'   // 8.1.4 (non è un numero per aggiorna.js: si scrive 8.14, come 8.31); uguale a versione.json, data-versione e ogni ?v= in index.html
 
 var LIBRERIE = {
   xlsx:  'https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js',
@@ -659,9 +659,11 @@ function apriFinestra(o) {
   return fin
 }
 
-function conferma(titolo, testo, testoSi, pericolo) {
+// attesaMs (8.1.4, doppio tocco del QUADRO 25.11): i tasti della domanda restano spenti per un attimo. Sul telefono un doppio tocco veloce
+// su un tasto che apre la domanda finiva sul «Sì» della domanda, che compare nello stesso posto: la domanda passava senza leggerla.
+function conferma(titolo, testo, testoSi, pericolo, attesaMs) {
   return new Promise(function (ok) {
-    apriFinestra({
+    var fin = apriFinestra({
       titolo: titolo, html: '<p>' + testo + '</p>',
       allaChiusura: function () { ok(false) },   // ✕, Esc o Indietro = no (se ha già risposto sì non cambia)
       pulsanti: [
@@ -669,6 +671,11 @@ function conferma(titolo, testo, testoSi, pericolo) {
         { testo: testoSi || 'Sì', classe: pericolo ? 'btn-pericolo' : 'btn-primario', azione: function (f) { ok(true); f.chiudi() } }
       ]
     })
+    if (attesaMs > 0 && fin && fin.el) {
+      var tasti = fin.el.querySelectorAll('footer button')
+      tasti.forEach(function (b) { b.disabled = true })
+      setTimeout(function () { tasti.forEach(function (b) { b.disabled = false }) }, attesaMs)
+    }
   })
 }
 

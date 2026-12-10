@@ -776,7 +776,7 @@ function calcolaRiga(r) {
   } else if (r.stessaUnita && r.fattore !== 1) {
     r.avvisiRiga.push('Stessa unità (' + (r.unita || '?') + ' = ' + a.unita + ') ma conversione ' + RFC.fmt(r.fattore, 4) + ': controlla')
   }
-  r.nuovoUnita = r.fattore ? RFC.arrotonda(r.netto / r.fattore, 4) : null
+  r.nuovoUnita = r.fattore ? RFC.nettoUnita(r.netto, r.fattore) : null   // v8.3: conto esatto, come netto_unita del database
   var vecchi = (IMP.prezziAttivi[a.id] || []).filter(function (p) { return p.variante === r.variante })
   var v = vecchi[0]
   if (!v) { r.stato = 'nuovo'; return }
@@ -1394,7 +1394,8 @@ async function chiediPreferiti(conf) {
       html: '<p class="aiuto">Il preferito è il fornitore che consegna anche piccole quantità. Prezzi in CHF per unità dell\'articolo; «arrivato» comprende il costo di arrivo stimato.</p>' +
         vere.map(function (d) {
           // v7.7: EUR → CHF per eccesso, con il passo delle Impostazioni (come la vista del database, RF_21)
-          var nuovoChf = d.r.nuovoUnita != null ? (cambio === 1 ? d.r.nuovoUnita : RFC.perEccesso(d.r.nuovoUnita * cambio, RF.imp.passo_chf_eur)) : null
+          // v8.3: dal netto, non dal netto per unità già arrotondato (il database non arrotonda due volte prima del passo)
+          var nuovoChf = d.r.nuovoUnita != null ? (valutaImport() !== 'EUR' ? d.r.nuovoUnita : RFC.nettoChf(d.r.netto, d.r.fattore, 'EUR', cambio, RF.imp.passo_chf_eur)) : null
           return '<div class="voce"><strong>' + esc(d.a ? d.a.codice : '') + '</strong> — ' + esc(d.a ? d.a.descrizione : '') +
             '<ul style="margin:6px 0 6px 18px;padding:0">' +
               '<li><strong>' + esc(IMP.fornitore.nome) + '</strong> (questa offerta): ' + (nuovoChf != null ? RFC.fmt(nuovoChf) + ' CHF · arrivato ' + RFC.fmt(nuovoChf * arrivo) : '–') +
