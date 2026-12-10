@@ -103,6 +103,15 @@ function finestraVariazione() {
     ]
   })
   var q = fin.q.bind(fin)
+  // 8.1.4 (regola del 7.12, decisione del Direttore 10.12): quello che «👁️ Anteprima» e «💾 Salva» mostrano si vede SENZA scorrere.
+  // Prima l'esito restava sotto il tasto, in fondo alla finestra: si vedeva solo la prima riga (o niente, sul telefono).
+  function esito(h) {
+    html(q('#vn-esito'), h)
+    var e = q('#vn-esito'), c = e && e.closest ? e.closest('.contenuto') : null
+    if (!e || !e.scrollIntoView || !h) return
+    // più alto della finestra: si porta in cima (banner e prime righe); se no si mostra tutto, tasto compreso se ci sta
+    e.scrollIntoView({ block: c && e.offsetHeight > c.clientHeight ? 'start' : 'nearest' })
+  }
 
   function campoValore() {
     var amb = q('#vn-ambito').value
@@ -207,8 +216,8 @@ function finestraVariazione() {
   q('#vn-anteprima').addEventListener('click', anteprima)
   async function anteprima() {
     var x = dati()
-    if (x.errore) return html(q('#vn-esito'), banner('warn', esc(x.errore)))
-    html(q('#vn-esito'), banner('info', '⏳ Calcolo l\'anteprima…'))
+    if (x.errore) return esito(banner('warn', esc(x.errore)))
+    esito(banner('info', '⏳ Calcolo l\'anteprima…'))
     try {
       var fid = await assicuraFornitoreRadar(q('#vn-forn').value)
       var r = await sb.rpc('rf_anteprima_variazione', { p_fornitore_id: fid, p_variazione: x.d })
@@ -216,9 +225,9 @@ function finestraVariazione() {
       var righe = r.data || []
       var toccati = righe.filter(function (p) { return p.toccato })
       var altri = righe.length - toccati.length
-      html(q('#vn-esito'),
+      esito(
         (toccati.length ? banner('info', '👁️ <strong>' + toccati.length + (toccati.length === 1 ? ' prezzo toccato' : ' prezzi toccati') + '</strong>' +
-          (altri ? ' · ' + altri + ' prezzi di questo fornitore non cambiano' : '') + '. Calcolo al ' + RFC.fmtData(x.d.dal > RFC.oggiISO() ? x.d.dal : RFC.oggiISO()) + '.')
+          (altri ? ' · ' + altri + (altri === 1 ? ' prezzo di questo fornitore non cambia' : ' prezzi di questo fornitore non cambiano') : '') + '. Calcolo al ' + RFC.fmtData(x.d.dal > RFC.oggiISO() ? x.d.dal : RFC.oggiISO()) + '.')
           : banner('warn', 'Nessun prezzo toccato. Controlla fornitore, ambito e date (i prezzi più recenti del «dal» contengono già la variazione).')) +
         (toccati.length ? '<div class="tabella-wrap"><table class="tab a-schede"><thead><tr><th>Articolo</th><th>Marca</th><th class="num">Vecchio</th><th class="num">Nuovo</th><th class="num">Variazione</th><th>Nota</th></tr></thead><tbody>' +
           toccati.map(function (p) {
@@ -231,13 +240,13 @@ function finestraVariazione() {
           }).join('') + '</tbody></table></div>' : ''))
       anteprimaFatta = true
     } catch (e) {
-      html(q('#vn-esito'), banner('err', esc('Anteprima non riuscita: ' + spiegaErrore(e))))
+      esito(banner('err', esc('Anteprima non riuscita: ' + spiegaErrore(e))))
     }
   }
 
   async function salva(f, b) {
     var x = dati()
-    if (x.errore) return html(q('#vn-esito'), banner('warn', esc(x.errore)))
+    if (x.errore) return esito(banner('warn', esc(x.errore)))
     if (!anteprimaFatta) { await anteprima(); if (!anteprimaFatta) return; return toast('Controlla l\'anteprima, poi premi di nuovo «Salva variazione».') }
     b.disabled = true
     try {
@@ -250,15 +259,20 @@ function finestraVariazione() {
         if (d.error) throw d.error
         docId = d.data.documento_id
       }
-      var ins = await sb.from('rf_variazioni').insert(Object.assign({ fornitore_id: fid, documento_id: docId, testo: testo || null }, x.d))
+      var ins = await sb.from('rf_variazioni').insert(Object.assign({ fornitore_id: fid, documento_id: docId, testo: testo || null }, x.d)).select('id')
       if (ins.error) throw ins.error
+      var nuova = ((ins.data || [])[0] || {}).id
       f.chiudi()
       await caricaArticoli(true)
       toast('💾 Variazione salvata')
-      disegnaVariazioni()
+      // 8.1.4: dopo il salvataggio la variazione nuova si vede nell'elenco senza scorrere (con molte variazioni attive era più in basso)
+      disegnaVariazioni().then(function () {
+        var t = nuova && document.querySelector('#va-elenco [data-annulla="' + nuova + '"]'), s = t && t.closest ? t.closest('.scheda') : null
+        if (s && s.scrollIntoView) s.scrollIntoView({ block: 'center' })
+      })
     } catch (e) {
       b.disabled = false
-      html(q('#vn-esito'), banner('err', esc('Non salvata: ' + spiegaErrore(e))))
+      esito(banner('err', esc('Non salvata: ' + spiegaErrore(e))))
     }
   }
 }
