@@ -221,7 +221,7 @@ async function preparaAssegnaTassa(art, dopo) {
   var molti = altri.length > PRIMI
   var fin = apriFinestra({
     titolo: '🧾 A quale articolo va la tassa?', larga: true,
-    html: '<p><strong>' + esc(x.descrizione) + ' ' + RFC.fmt(x.importo, 4) + ' CHF</strong> per ' + esc(rigaTassa.unita || '? (unità non scritta)') + ' (unità del fornitore).</p>' +
+    html: '<p><strong>' + esc(RFC.nomeRigaTassa(x.descrizione) || 'Tassa') + ' ' + RFC.fmt(x.importo, 4) + ' CHF</strong> per ' + esc(rigaTassa.unita || '? (unità non scritta)') + ' (unità del fornitore).</p>' +
       (x.motivo ? '<p class="aiuto">Perché è gialla: ' + esc(x.motivo) + '.</p>' : '') +
       (maiSomma ? banner('warn', '🟡 ' + esc('Non si può sommare: ' + maiSomma + '. ' + stradaTassa(maiSomma, 'scheda'))) : '') +
       '<p class="aiuto">' + (maiSomma ? '' : '«➕ Somma» = prezzo nuovo dell\'articolo con la tassa dentro (il prezzo di prima resta nello storico). ') + '«✅ È già dentro» = il prezzo ha già la tassa. ' +
