@@ -952,7 +952,7 @@ function finestraPrezzoManuale(art) {
     var x = { contatto: f.q('#m-forn').value, noto: f.q('#m-noto').checked, valuta: f.q('#m-valuta').value, unita: f.q('#m-unita').value,
               data: f.q('#m-data').value, fino: f.q('#m-fino').value || null, nota: f.q('#m-nota').value }
     if (!x.contatto) return html(f.q('#m-err'), banner('err', 'Scegli il fornitore.'))
-    if (x.valuta !== 'CHF' && x.valuta !== 'EUR') { f.q('#m-valuta').focus(); return html(f.q('#m-err'), banner('err', 'Scegli la valuta (CHF o EUR).')) }   // la tendina torna a vista
+    if (x.valuta !== 'CHF' && x.valuta !== 'EUR') { f.q('#m-valuta').focus(); f.q('#m-valuta').scrollIntoView({ block: 'center' }); return html(f.q('#m-err'), banner('err', 'Scegli la valuta (CHF o EUR).')) }   // la tendina torna a vista
     if (v.listino == null || v.listino < 0) return html(f.q('#m-err'), banner('err', 'Scrivi il listino.'))
     if (!v.fattore || v.fattore <= 0) return html(f.q('#m-err'), banner('err', 'Il fattore deve essere più di 0.'))
     if (v.s1 >= 100 || v.s2 >= 100 || v.s1 < 0 || v.s2 < 0) return html(f.q('#m-err'), banner('err', 'Gli sconti vanno da 0 a 99.'))
