@@ -220,7 +220,11 @@ function finestraVariazione() {
     esito(banner('info', '⏳ Calcolo l\'anteprima…'))
     try {
       var fid = await assicuraFornitoreRadar(q('#vn-forn').value)
-      var r = await sb.rpc('rf_anteprima_variazione', { p_fornitore_id: fid, p_variazione: x.d })
+      // 8.1.5: al database l'elenco degli articoli va solo se è un elenco vero. Un "ambito_articoli": null (ambito tutto, categoria,
+      // marca) faceva fermare rf_calcolo con «cannot extract elements from a scalar» appena il fornitore aveva un prezzo più vecchio del «dal».
+      var pv = Object.assign({}, x.d)
+      if (!Array.isArray(pv.ambito_articoli)) delete pv.ambito_articoli
+      var r = await sb.rpc('rf_anteprima_variazione', { p_fornitore_id: fid, p_variazione: pv })
       if (r.error) throw r.error
       var righe = r.data || []
       var toccati = righe.filter(function (p) { return p.toccato })

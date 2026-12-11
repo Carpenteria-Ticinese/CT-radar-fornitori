@@ -845,14 +845,14 @@ function finestraPrezzoManuale(art) {
     html:
       '<label for="m-forn">Fornitore</label><select id="m-forn">' + opzioniFornitori(null, true) + '</select>' +
       '<div class="griglia">' +
-        '<div><label for="m-listino">Listino</label><input id="m-listino" inputmode="decimal"></div>' +
+        '<div><label for="m-listino">Listino</label><input id="m-listino" class="campo-numero" inputmode="decimal" placeholder="es. 15"></div>' +
         '<div><label for="m-valuta">Valuta</label><select id="m-valuta"><option>CHF</option><option>EUR</option></select></div>' +
-        '<div><label for="m-s1">Sconto 1 %</label><input id="m-s1" inputmode="decimal" value="0"></div>' +
-        '<div><label for="m-s2">Sconto 2 %</label><input id="m-s2" inputmode="decimal" value="0"></div>' +
-        '<div><label for="m-r">Rincaro %</label><input id="m-r" inputmode="decimal" value="0"></div>' +
-        '<div><label for="m-extra">Extra per unità</label><input id="m-extra" inputmode="decimal" value="0"></div>' +
+        '<div><label for="m-s1">Sconto 1 %</label><input id="m-s1" class="campo-numero" inputmode="decimal" placeholder="es. 0"></div>' +
+        '<div><label for="m-s2">Sconto 2 %</label><input id="m-s2" class="campo-numero" inputmode="decimal" placeholder="es. 0"></div>' +
+        '<div><label for="m-r">Rincaro %</label><input id="m-r" class="campo-numero" inputmode="decimal" placeholder="es. 0"></div>' +
+        '<div><label for="m-extra">Extra per unità</label><input id="m-extra" class="campo-numero" inputmode="decimal" placeholder="es. 0"></div>' +
         '<div><label for="m-unita">Unità del fornitore</label><select id="m-unita">' + opzioniUnita(art.unita) + '</select></div>' +
-        '<div><label for="m-fattore">Quanti ' + esc(art.unita) + ' in 1 unità del fornitore</label><input id="m-fattore" inputmode="decimal" value="1"></div>' +
+        '<div><label for="m-fattore">Quanti ' + esc(art.unita) + ' in 1 unità del fornitore</label><input id="m-fattore" class="campo-numero" inputmode="decimal" value="1"></div>' +
         '<div><label for="m-data">Data del prezzo</label><input id="m-data" type="date" value="' + RFC.oggiISO() + '"></div>' +
         '<div><label for="m-fino">Valido fino (facoltativo)</label><input id="m-fino" type="date"></div>' +
       '</div>' +
@@ -880,12 +880,31 @@ function finestraPrezzoManuale(art) {
     var noto = fin.q('#m-noto').checked
     ;['#m-s1', '#m-s2', '#m-r'].forEach(function (s) { fin.q(s).disabled = !noto })
     var v = valori()
-    if (v.listino == null) return html(fin.q('#m-calcolo'), 'Netto: scrivi il listino.')
+    if (v.listino == null) return html(fin.q('#m-calcolo'), 'Netto: scrivi il listino.' + avvisoValuta())
     var n = RFC.nettoBase(v.listino, v.s1, v.s2, v.r, v.extra)
     html(fin.q('#m-calcolo'), 'Netto: <strong>' + RFC.fmt(n) + ' ' + fin.q('#m-valuta').value + '</strong>' +
       (noto ? '' : ' <span class="piccolo">(senza sconti e rincaro: hai tolto «Conosco lo sconto»)</span>') +
-      (v.fattore && v.fattore !== 1 ? ' → ' + RFC.fmt(RFC.nettoUnita(n, v.fattore)) + ' per ' + esc(art.unita) : ''))   // v8.3: come netto_unita del database
+      (v.fattore && v.fattore !== 1 ? ' → ' + RFC.fmt(RFC.nettoUnita(n, v.fattore)) + ' per ' + esc(art.unita) : '') +   // v8.3: come netto_unita del database
+      avvisoValuta())
   }
+  // 8.1.5: valuta diversa da quella abituale del fornitore = avviso giallo accanto al «Netto», sopra «💾 Salva prezzo» (non blocca)
+  function avvisoValuta() {
+    var f = fornitoreScelto(), v = f && f.radar && f.radar.valuta, scelta = fin.q('#m-valuta').value
+    if (!(v === 'CHF' || v === 'EUR') || v === scelta) return ''
+    return '<br><span class="avviso-valuta">⚠️ <strong>' + esc(f.nome) + ' di solito fa i prezzi in ' + v + '</strong>: qui hai scelto ' + esc(scelta) + '. Controlla la valuta.</span>'
+  }
+  // 8.1.5 (Umberto 11.12, soldi): la valuta parte da quella abituale del fornitore scelto, come in Importa. Prima restava sempre CHF:
+  // con un fornitore in EUR (Agrop, Nordtex) un prezzo in EUR si salvava come CHF se nessuno cambiava la tendina.
+  function fornitoreScelto() {
+    var c = fin.q('#m-forn').value
+    return (c && RF.fornitori.filter(function (x) { return x.contatto && x.contatto.id === c })[0]) || null
+  }
+  fin.q('#m-forn').addEventListener('change', function () {
+    var f = fornitoreScelto(), v = f && f.radar && f.radar.valuta
+    if (v === 'CHF' || v === 'EUR') fin.q('#m-valuta').value = v
+  })
+  // 8.1.5 (regola «Campi numero»): campo vuoto = testo d'esempio grigio, niente 0 vero; 1 clic = cursore, 2 clic = tutto selezionato
+  fin.el.querySelectorAll('input.campo-numero').forEach(function (i) { i.addEventListener('dblclick', function () { i.select() }) })
   fin.el.querySelectorAll('input, select').forEach(function (i) { i.addEventListener('input', ricalcola); i.addEventListener('change', ricalcola) })
   ricalcola()
   // 8.1.4: il campo dove si scrive non resta nascosto sotto il «Netto» fisso in fondo (es. «Nota» a 1366×768): si scorre quanto serve

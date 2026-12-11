@@ -16,7 +16,7 @@ var URL_ANAG_CONTATTI = URL_RUBRICA + '#contatti'                      // «📇
 var BUCKET_FOTO  = 'rf-foto'
 var BUCKET_DOC   = 'rf-documenti'
 var LIMITE_FILE_MB = 10
-var APP_VERSIONE = '8.14'   // 8.1.4 (non è un numero per aggiorna.js: si scrive 8.14, come 8.31); uguale a versione.json, data-versione e ogni ?v= in index.html
+var APP_VERSIONE = '8.15'   // 8.1.5 (non è un numero per aggiorna.js: si scrive 8.14, come 8.31); uguale a versione.json, data-versione e ogni ?v= in index.html
 
 var LIBRERIE = {
   xlsx:  'https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js',
