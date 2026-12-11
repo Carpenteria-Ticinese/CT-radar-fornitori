@@ -846,7 +846,7 @@ function finestraPrezzoManuale(art) {
       '<label for="m-forn">Fornitore</label><select id="m-forn">' + opzioniFornitori(null, true) + '</select>' +
       '<div class="griglia">' +
         '<div><label for="m-listino">Listino</label><input id="m-listino" class="campo-numero" inputmode="decimal" placeholder="es. 15"></div>' +
-        '<div><label for="m-valuta">Valuta</label><select id="m-valuta"><option>CHF</option><option>EUR</option></select></div>' +
+        '<div><label for="m-valuta">Valuta</label><select id="m-valuta"><option value="">— scegli —</option><option selected>CHF</option><option>EUR</option></select></div>' +
         '<div><label for="m-s1">Sconto 1 %</label><input id="m-s1" class="campo-numero" inputmode="decimal" placeholder="es. 0"></div>' +
         '<div><label for="m-s2">Sconto 2 %</label><input id="m-s2" class="campo-numero" inputmode="decimal" placeholder="es. 0"></div>' +
         '<div><label for="m-r">Rincaro %</label><input id="m-r" class="campo-numero" inputmode="decimal" placeholder="es. 0"></div>' +
@@ -882,30 +882,57 @@ function finestraPrezzoManuale(art) {
     var v = valori()
     if (v.listino == null) return html(fin.q('#m-calcolo'), 'Netto: scrivi il listino.' + avvisoValuta())
     var n = RFC.nettoBase(v.listino, v.s1, v.s2, v.r, v.extra)
-    html(fin.q('#m-calcolo'), 'Netto: <strong>' + RFC.fmt(n) + ' ' + fin.q('#m-valuta').value + '</strong>' +
+    html(fin.q('#m-calcolo'), 'Netto: <strong>' + RFC.fmt(n) + ' ' + (fin.q('#m-valuta').value || '(valuta da scegliere)') + '</strong>' +
       (noto ? '' : ' <span class="piccolo">(senza sconti e rincaro: hai tolto «Conosco lo sconto»)</span>') +
       (v.fattore && v.fattore !== 1 ? ' → ' + RFC.fmt(RFC.nettoUnita(n, v.fattore)) + ' per ' + esc(art.unita) : '') +   // v8.3: come netto_unita del database
       avvisoValuta())
   }
   // 8.1.5: valuta diversa da quella abituale del fornitore = avviso giallo accanto al «Netto», sopra «💾 Salva prezzo» (non blocca)
+  // 8.1.5b: la scheda dice una valuta ma i prezzi nel Radar sono in un'altra (CELENIT) = avviso con le due valute, sempre
   function avvisoValuta() {
-    var f = fornitoreScelto(), v = valutaAbituale(f), scelta = fin.q('#m-valuta').value
-    if (!(v === 'CHF' || v === 'EUR') || v === scelta) return ''
-    return '<br><span class="avviso-valuta">⚠️ <strong>' + esc(f.nome) + ' di solito fa i prezzi in ' + v + '</strong>: qui hai scelto ' + esc(scelta) + '. Controlla la valuta.</span>'
+    var f = fornitoreScelto(), v = valutaAbituale(f), scelta = fin.q('#m-valuta').value, s = ''
+    if (!f) return ''
+    var c = contaPrezzi(f), scheda = f.radar && f.radar.id ? f.radar.valuta : null
+    if (c && (scheda === 'CHF' || scheda === 'EUR') && c.maggiore !== scheda)
+      s += '<br><span class="avviso-valuta">⚠️ <strong>' + esc(f.nome) + ': la scheda dice ' + scheda + ', ma i suoi prezzi nel Radar sono in ' + c.maggiore +
+        '</strong> (' + c[c.maggiore] + ' su ' + (c.CHF + c.EUR) + '). Controlla la valuta.</span>'
+    if (!scelta) s += '<br><span class="avviso-valuta">⚠️ <strong>Scegli la valuta</strong>: ' + esc(f.nome) + ' non ha il paese in Rubrica né prezzi nel Radar.</span>'
+    else if ((v === 'CHF' || v === 'EUR') && v !== scelta)
+      s += '<br><span class="avviso-valuta">⚠️ <strong>' + esc(f.nome) + ' di solito fa i prezzi in ' + v + '</strong>: qui hai scelto ' + esc(scelta) + '. Controlla la valuta.</span>'
+    return s
   }
   // 8.1.5 (Umberto 11.12, soldi): la valuta parte da quella abituale del fornitore scelto, come in Importa. Prima restava sempre CHF:
   // con un fornitore in EUR (Agrop, Nordtex) un prezzo in EUR si salvava come CHF se nessuno cambiava la tendina.
   // Fornitore non ancora nel Radar: la valuta che gli darà assicuraFornitoreRadar (paese CH o LI = CHF, altrimenti EUR).
   function fornitoreScelto() { var c = fin.q('#m-forn').value; return c ? fornitoreDaContatto(c) : null }
+  // 8.1.5b (controllo separato 11.12, NO-1, soldi): se il fornitore ha già prezzi attivi, vale la valuta della maggior parte di essi
+  // (CELENIT: scheda CHF, 430 prezzi EUR → EUR). Ditta senza paese e senza prezzi: nessuna valuta, si deve scegliere.
+  // I prezzi attivi sono già in memoria (caricaArticoli: rf_v_prezzi_attuali, tutte le righe, contate): si contano una volta qui.
+  var valutePrezzi = {}
+  ;(RF.articoli || []).forEach(function (a) {
+    ;(a.righe_prezzo || []).forEach(function (p) {
+      if (!p.fornitore_id || (p.valuta !== 'CHF' && p.valuta !== 'EUR')) return
+      var c = valutePrezzi[p.fornitore_id] = valutePrezzi[p.fornitore_id] || { CHF: 0, EUR: 0 }
+      c[p.valuta]++
+    })
+  })
+  function contaPrezzi(f) {
+    var c = f && f.radar && f.radar.id ? valutePrezzi[f.radar.id] : null
+    if (!c || c.CHF === c.EUR) return null   // nessun prezzo, o metà e metà: decide la scheda
+    return { CHF: c.CHF, EUR: c.EUR, maggiore: c.EUR > c.CHF ? 'EUR' : 'CHF' }
+  }
   function valutaAbituale(f) {
     if (!f) return null
+    var c = contaPrezzi(f)
+    if (c) return c.maggiore
     if (f.radar && f.radar.id) return f.radar.valuta === 'EUR' || f.radar.valuta === 'CHF' ? f.radar.valuta : null
-    var paese = f.contatto && f.contatto.paese ? String(f.contatto.paese).toUpperCase() : 'CH'
+    if (!(f.contatto && f.contatto.paese)) return ''   // senza paese e senza prezzi: «— scegli —»
+    var paese = String(f.contatto.paese).toUpperCase()
     return paese === 'CH' || paese === 'LI' ? 'CHF' : 'EUR'
   }
   fin.q('#m-forn').addEventListener('change', function () {
     var v = valutaAbituale(fornitoreScelto())
-    if (v) fin.q('#m-valuta').value = v
+    if (v != null) fin.q('#m-valuta').value = v
   })
   // 8.1.5 (regola «Campi numero»): campo vuoto = testo d'esempio grigio, niente 0 vero; 1 clic = cursore, 2 clic = tutto selezionato
   fin.el.querySelectorAll('input.campo-numero').forEach(function (i) { i.addEventListener('dblclick', function () { i.select() }) })
@@ -925,6 +952,7 @@ function finestraPrezzoManuale(art) {
     var x = { contatto: f.q('#m-forn').value, noto: f.q('#m-noto').checked, valuta: f.q('#m-valuta').value, unita: f.q('#m-unita').value,
               data: f.q('#m-data').value, fino: f.q('#m-fino').value || null, nota: f.q('#m-nota').value }
     if (!x.contatto) return html(f.q('#m-err'), banner('err', 'Scegli il fornitore.'))
+    if (x.valuta !== 'CHF' && x.valuta !== 'EUR') return html(f.q('#m-err'), banner('err', 'Scegli la valuta (CHF o EUR).'))
     if (v.listino == null || v.listino < 0) return html(f.q('#m-err'), banner('err', 'Scrivi il listino.'))
     if (!v.fattore || v.fattore <= 0) return html(f.q('#m-err'), banner('err', 'Il fattore deve essere più di 0.'))
     if (v.s1 >= 100 || v.s2 >= 100 || v.s1 < 0 || v.s2 < 0) return html(f.q('#m-err'), banner('err', 'Gli sconti vanno da 0 a 99.'))
