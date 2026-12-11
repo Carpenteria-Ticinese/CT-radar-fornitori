@@ -889,19 +889,23 @@ function finestraPrezzoManuale(art) {
   }
   // 8.1.5: valuta diversa da quella abituale del fornitore = avviso giallo accanto al «Netto», sopra «💾 Salva prezzo» (non blocca)
   function avvisoValuta() {
-    var f = fornitoreScelto(), v = f && f.radar && f.radar.valuta, scelta = fin.q('#m-valuta').value
+    var f = fornitoreScelto(), v = valutaAbituale(f), scelta = fin.q('#m-valuta').value
     if (!(v === 'CHF' || v === 'EUR') || v === scelta) return ''
     return '<br><span class="avviso-valuta">⚠️ <strong>' + esc(f.nome) + ' di solito fa i prezzi in ' + v + '</strong>: qui hai scelto ' + esc(scelta) + '. Controlla la valuta.</span>'
   }
   // 8.1.5 (Umberto 11.12, soldi): la valuta parte da quella abituale del fornitore scelto, come in Importa. Prima restava sempre CHF:
   // con un fornitore in EUR (Agrop, Nordtex) un prezzo in EUR si salvava come CHF se nessuno cambiava la tendina.
-  function fornitoreScelto() {
-    var c = fin.q('#m-forn').value
-    return (c && RF.fornitori.filter(function (x) { return x.contatto && x.contatto.id === c })[0]) || null
+  // Fornitore non ancora nel Radar: la valuta che gli darà assicuraFornitoreRadar (paese CH o LI = CHF, altrimenti EUR).
+  function fornitoreScelto() { var c = fin.q('#m-forn').value; return c ? fornitoreDaContatto(c) : null }
+  function valutaAbituale(f) {
+    if (!f) return null
+    if (f.radar && f.radar.id) return f.radar.valuta === 'EUR' || f.radar.valuta === 'CHF' ? f.radar.valuta : null
+    var paese = f.contatto && f.contatto.paese ? String(f.contatto.paese).toUpperCase() : 'CH'
+    return paese === 'CH' || paese === 'LI' ? 'CHF' : 'EUR'
   }
   fin.q('#m-forn').addEventListener('change', function () {
-    var f = fornitoreScelto(), v = f && f.radar && f.radar.valuta
-    if (v === 'CHF' || v === 'EUR') fin.q('#m-valuta').value = v
+    var v = valutaAbituale(fornitoreScelto())
+    if (v) fin.q('#m-valuta').value = v
   })
   // 8.1.5 (regola «Campi numero»): campo vuoto = testo d'esempio grigio, niente 0 vero; 1 clic = cursore, 2 clic = tutto selezionato
   fin.el.querySelectorAll('input.campo-numero').forEach(function (i) { i.addEventListener('dblclick', function () { i.select() }) })
